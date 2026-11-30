@@ -4,6 +4,7 @@
 // holds keys — same no-custody rule as the rest of the protocol).
 
 import { nearView } from "./near";
+import { guardedFetch } from "./ssrf";
 
 export interface HatRecord {
   hatId: string; orgId: string; name: string;
@@ -161,7 +162,7 @@ export async function delegatedStance(
   const ref = hat.constitutionRef ?? hat.stance?.constitutionRef ?? hat.identityRef;
   if (!ref || !/^https?:\/\//.test(ref)) return { delegated: false };
   try {
-    const res = await fetch(ref, {
+    const res = await guardedFetch(ref, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

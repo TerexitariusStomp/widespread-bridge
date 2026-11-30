@@ -55,6 +55,12 @@ export interface ForgeAdapter {
   /** Does this stream entry assert work was submitted? */
   isClaim(e: OpLogEntry): boolean;
 
+  /** Retract/tombstone ops: returns the seq this entry retracts, or null.
+   *  Optional — forges without a retract verb never tombstone. The
+   *  review layer pairs retract.actor === target.actor so only the
+   *  original claimant can tombstone their own claim. */
+  retractionTarget?(e: OpLogEntry): number | null;
+
   /** Normalize a claim entry's payload → the review pipeline's ShipClaim. */
   toClaim(e: OpLogEntry): ShipClaim;
 

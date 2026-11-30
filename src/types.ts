@@ -69,10 +69,19 @@ export interface Env {
    * seat count — adjudicatePanel draws blind + minority-veto. */
   PANEL_MODELS?: string;
   PANEL_SEATS?: string;
+  /** VoirDire paired-intervention scoring — "0" drops to single-call
+   * scoring (halves judge cost; loses nuisance-sensitivity attenuation). */
+  VD_PAIRS?: string;
   /** Provider-favorable timeout for undecided mirror claims (default 7d). */
   CLAIM_TIMEOUT_MS?: string;
   /** HMAC secret for /api/claims attestation tokens (falls back to ADMIN_TOKEN). */
   ATTEST_SECRET?: string;
+  /** Bearer for the PR-bot verdict oracle (falls back ATTEST_SECRET →
+   *  ADMIN_TOKEN → DEV_OPEN). Never implicit-open in production. */
+  BOT_VERDICT_TOKEN?: string;
+  /** Explicit dev/testnet escape: unset ADMIN_TOKEN opens admin routes
+   *  ONLY when DEV_OPEN="1" — never implicit. */
+  DEV_OPEN?: string;
   /** Volunteer-node coordinator (absorbed chimera dispatch fabric). */
   COORDINATOR?: DurableObjectNamespace;
   /** HMAC secret for signed coordinator job records (falls back to
@@ -438,6 +447,11 @@ export interface Adjudication {
   verdict: "accept" | "reject";
   reasoning: string;
   confidence: number;
+  /** Where `confidence` came from — "logprobs" is measured token mass
+   * (the model can't inflate it), "self" is the model's own claim. */
+  confidence_source?: "logprobs" | "self" | "aggregate";
+  /** Self-reported confidence, kept alongside logprob-derived values. */
+  confidence_self?: number;
   model: string;
   /** First chars of raw model output, for transparency on the dashboard. */
   raw_excerpt?: string;
@@ -451,7 +465,9 @@ export interface Adjudication {
   oracle_verdict_sig?: string;
   /** Per-judge verdicts when the panel tier ran — recorded for
    * calibration against human-labeled outcomes. */
-  panel?: { model: string; verdict: "accept" | "reject"; confidence: number; signature_id?: string }[];
+  panel?: { model: string; verdict: "accept" | "reject"; confidence: number;
+    signature_id?: string; pick?: number; reasoning?: string;
+    sanitized_spans?: number; scores?: { candidate: number; score: number; acceptable: boolean }[] }[];
   /** Minority-veto fired — verdict was escalated rather than majority-decided. */
   panel_escalated?: boolean;
   /** MORE typed contribution estimate — per-dimension delta, model-estimated

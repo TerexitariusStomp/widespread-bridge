@@ -20,6 +20,7 @@
 // cross-platform task targets ("ghostwrite for my handle" needs a target).
 
 import type { Env } from "./types";
+import { guardedFetch } from "./ssrf";
 
 export type BindTier = "native" | "sig" | "proof" | "weak";
 
@@ -145,7 +146,7 @@ async function vForgejo({ did, platform, handle, proof }: BindInput): Promise<Ve
   }
   // repo file fallback — proves repo write access only
   const raw = proof.replace(/\/(src|blob)\/branch\//, "/raw/branch/").replace("/src/branch/", "/raw/branch/");
-  const text = await fetch(raw).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+  const text = await guardedFetch(raw).then((r) => (r.ok ? r.text() : "")).catch(() => "");
   if (text && stmtPresent(text, did, platform, handle)) {
     return { ok: true, tier: "weak", evidence: { ...ev, note: "repo-file proof — author not verified" } };
   }
@@ -416,7 +417,7 @@ async function vFeedAuthored({ did, platform, handle, proof }: BindInput): Promi
     author = entry.author?.[0]?.name?.$t ?? "";
   } else {
     const { default: Parser } = await import("rss-parser");
-    const xml = await fetch(`${u.protocol}//${u.host}/feed`).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    const xml = await guardedFetch(`${u.protocol}//${u.host}/feed`).then((r) => (r.ok ? r.text() : "")).catch(() => "");
     const feed = xml ? await new Parser().parseString(xml).catch(() => null) : null;
     const item = (feed?.items ?? []).find((i) => i.link && proof.startsWith(i.link.split("?")[0]));
     if (!item) return bad("weak", "post not found in feed", ev);
@@ -431,7 +432,7 @@ async function vFeedAuthored({ did, platform, handle, proof }: BindInput): Promi
 // blogs, pastebins). Author can't be verified → weak tier.
 async function vGeneric({ did, platform, handle, proof }: BindInput): Promise<VerifyResult> {
   const ev: Record<string, unknown> = { url: proof };
-  const html = await fetch(proof, { headers: { "user-agent": "Mozilla/5.0 (compatible; widespread-bind)" } })
+  const html = await guardedFetch(proof, { headers: { "user-agent": "Mozilla/5.0 (compatible; widespread-bind)" } })
     .then((r) => (r.ok ? r.text() : "")).catch(() => "");
   if (!html) return bad("weak", "proof URL unreachable", ev);
   if (!stmtPresent(html, did, platform, handle)) return bad("weak", "bind statement not found at URL", ev);

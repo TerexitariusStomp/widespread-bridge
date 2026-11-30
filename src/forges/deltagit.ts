@@ -104,6 +104,14 @@ export const deltagit: ForgeAdapter = {
     return (e.kind === "ship" && e.payload?.ship === true) || e.kind === "push.patch";
   },
 
+  retractionTarget(e) {
+    // {kind:"retract", payload:{target: <seq>}} — tombstones the named
+    // claim when posted by the same actor (paired in review.ts).
+    if (e.kind !== "retract") return null;
+    const t = (e.payload as { target?: unknown })?.target;
+    return typeof t === "number" && Number.isInteger(t) && t >= 0 ? t : null;
+  },
+
   toClaim(e) {
     const p = e.payload as Record<string, unknown>;
     return {

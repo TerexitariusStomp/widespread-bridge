@@ -18,6 +18,7 @@
 import type { Env, MirrorListing } from "./types";
 import { validateForgeSubmission, attestationForMirror } from "./claims";
 import { feedDoc } from "./feed";
+import { isAuthorized } from "./auth";
 
 const claimKey = (mirrorId: string, hash: string) => `mclaim:${mirrorId}:${hash}`;
 const claimsPrefix = (mirrorId: string) => `mclaim:${mirrorId}:`;
@@ -115,6 +116,9 @@ export async function handleMirrorClaimsList(url: URL, env: Env, ctx?: Execution
 }
 
 export async function handleMirrorVerdict(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isAuthorized(req, env)) {
+    return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return Response.json({ ok: false, error: "json body required" }, { status: 400 });
   const mirrorId = String(body.mirror_id ?? "");
@@ -176,6 +180,9 @@ export async function handleMirrorVerdict(req: Request, env: Env, ctx?: Executio
  * CHANGES_REQUESTED, capped at 2 rounds. Costs the claimant nothing;
  * the claim goes back to pending on resubmission. */
 export async function handleMirrorRequestChanges(req: Request, env: Env): Promise<Response> {
+  if (!isAuthorized(req, env)) {
+    return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const mirrorId = String(body?.mirror_id ?? "");
   const claimHash = String(body?.claim_hash ?? "");
@@ -206,6 +213,9 @@ export async function handleMirrorRequestChanges(req: Request, env: Env): Promis
  * verdict, the provider can settle in their own favor. Protects workers
  * from dead payers at zero cost to the claimant. */
 export async function handleMirrorClaimTimeout(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isAuthorized(req, env)) {
+    return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const mirrorId = String(body?.mirror_id ?? "");
   const claimHash = String(body?.claim_hash ?? "");
@@ -243,6 +253,9 @@ export async function handleMirrorClaimTimeout(req: Request, env: Env, ctx?: Exe
 }
 
 export async function handleMirrorPayout(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isAuthorized(req, env)) {
+    return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const mirrorId = String(body?.mirror_id ?? "");
   if (!mirrorId) return Response.json({ ok: false, error: "mirror_id required" }, { status: 400 });

@@ -59,6 +59,8 @@ import {
   paymentRequiredBody, supportedKinds,
 } from "../x402";
 import { checkMandate } from "../mandate";
+import { proveMandateSubset } from "../mandatesmt";
+import { decodeJwsUnverified } from "@ar-agents/ap2";
 import { verifySiwx, type SiwxAuth } from "../siwx";
 import {
   verifyAdapterManifest, effectiveStatus,
@@ -2168,6 +2170,34 @@ export class CoordinatorDO implements DurableObject {
       if (!m.ok) return this.json({ error: m.reason ?? "invalid mandate" }, 400);
       funding.mandate_ref = m.ref;
       if (m.verified) void this.audit("session.mandate.verified", { ref: m.ref });
+
+      // Formal tier (Z3, stretch per plan): when the session is
+      // market-escrowed, prove the mandate's authorization ⊆ market
+      // terms BEFORE the escrow locks — a mandate authorizing more than
+      // the market allows is refused, not just flagged. Solver
+      // unavailable degrades to an advisory record (honest posture).
+      if (funding.type === "market" && marketId) {
+        const mkt = await getMarket(this.env, marketId);
+        if (mkt) {
+          const payload = (decodeJwsUnverified(String(body.mandate)) as
+            { payload?: Record<string, unknown> }).payload ?? {};
+          const terms = {
+            max_amount: Number.isFinite(Number(mkt.amount)) ? Number(mkt.amount) : undefined,
+            currencies: typeof mkt.currency === "string" && mkt.currency ? [mkt.currency] : undefined,
+            domains: typeof mkt.domain === "string" && mkt.domain ? [mkt.domain] : undefined,
+          };
+          const proof = await proveMandateSubset(payload, terms);
+          if (!proof.ok) {
+            return this.json({
+              error: `mandate exceeds market terms: ${(proof.violations ?? []).join("; ")}`,
+              mandate_smt: proof,
+            }, 400);
+          }
+          void this.audit("session.mandate.smt", {
+            ref: m.ref, proved: proof.proved, smt: proof.smt,
+          });
+        }
+      }
     }
 
     // SIWX — optional wallet-signed requester auth binds `requester` to a

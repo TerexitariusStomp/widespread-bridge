@@ -10,6 +10,7 @@
 import type { CommitEvidence, Crosscheck, Env, ShipClaim } from "./types";
 import { diffUrlFor, resolveLocator } from "./locator";
 import { forgeFor } from "./forges";
+import { guardedFetch } from "./ssrf";
 
 const DIFF_EXCERPT_CHARS = 6000;
 const MAX_PATCH_BYTES = 2 * 1024 * 1024;
@@ -122,7 +123,8 @@ export async function laterUpstreamFingerprints(
 }
 
 async function fetchText(url: string, maxBytes: number): Promise<string | null> {
-  const res = await fetch(url, { headers: { accept: "text/plain" } }).catch(() => null);
+  // upstream/patch URLs derive from funder-supplied bounty.upstream — guard.
+  const res = await guardedFetch(url, { headers: { accept: "text/plain" } }).catch(() => null);
   if (!res || !res.ok || !res.body) return null;
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];

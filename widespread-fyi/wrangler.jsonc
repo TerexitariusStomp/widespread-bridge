@@ -6,6 +6,9 @@
   "account_id": "6c0140469651854b2e358517371a03d3",
   "main": "index.ts",
   "compatibility_date": "2025-10-01",
+  // Set UPSTREAM to the canister domain once mainnet-deployed; until
+  // then the worker origin keeps this domain serving.
+  // "vars": { "UPSTREAM": "https://<canister-id>.raw.icp0.io" },
   "routes": [
     { "pattern": "widespread.fyi", "custom_domain": true },
     { "pattern": "www.widespread.fyi", "custom_domain": true },

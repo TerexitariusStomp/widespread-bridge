@@ -45,14 +45,17 @@ export async function creditWatcher(env: Env, did: string | undefined, kind: "si
 /** ERC-8004-shaped feedback record for a watcher's sighting accuracy —
  *  portable reputation anchored to the sighting evidence. */
 export function watcherFeedback(did: string, accuracy: number, sightingKey: string): Rep8004 {
+  const acc = Math.round(accuracy * 100);
   return {
     schema: "erc-8004-feedback/1",
-    value: Math.round(accuracy * 100),
+    value: acc,
     valueDecimals: 2,
+    score: acc, // normalized 0-100
     tag1: "sighting-accuracy",
     tag2: "discovery",
     endpoint: `watcher:${did.slice(0, 24)}`,
     feedbackURI: `sighting:${sightingKey}`,
+    feedbackUri: `sighting:${sightingKey}`,
     feedbackHash: sightingKey,
     grounded: true, // binds to a stored, deduped sighting record
   };

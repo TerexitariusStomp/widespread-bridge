@@ -16,6 +16,7 @@ import { OPS_HTML } from "./ops";
 import { homePage, bountiesPage, bountyPage, fundPage, receiptPage, docsPage, bountyMarkdown, marketPage, securityPage, faqPage, brandPage } from "./web/pages";
 import { reviewOutstanding, runReview } from "./review";
 import { handleBotVerdict, type BotVerdictBody } from "./botverdict";
+import { isAuthorized } from "./auth";
 import { attestClaim, ecosystem, openDispute } from "./ecosystem";
 import { resolveLocator } from "./locator";
 import { sponsorPage } from "./sponsor";
@@ -117,10 +118,7 @@ function payoutTrace(c: { status?: string; payout?: { transaction_id?: string; b
   };
 }
 
-function isAuthorized(req: Request, env: Env): boolean {
-  if (!env.ADMIN_TOKEN) return true;
-  return req.headers.get("authorization") === `Bearer ${env.ADMIN_TOKEN}`;
-}
+
 
 interface ReviewBody {
   repo?: string;
@@ -486,7 +484,7 @@ app.post("/api/bounties", async (c) => {
 // PR-bot verdict oracle — widespread-bot posts a bot's public verdict on
 // a wide:funded PR; we sign it as a wide-verdict and settle if bound.
 app.post("/api/bot-verdict", async (c) =>
-  handleBotVerdict(c.env, (await c.req.json().catch(() => ({}))) as BotVerdictBody));
+  handleBotVerdict(c.env, (await c.req.json().catch(() => ({}))) as BotVerdictBody, c.req.raw));
 // Public audit feed of PR-bot oracle verdicts (who verified, what score,
 // where the money went) — the "they're the verifier, we're the money" trail.
 app.get("/api/bot-verdicts", async (c) => {
@@ -1032,8 +1030,14 @@ app.post("/api/mirrors/claims", (c) => handleMirrorClaimPost(c.req.raw, c.env, c
 app.get("/api/mirrors/claims", (c) => handleMirrorClaimsList(new URL(c.req.url), c.env, ctxOf(c)));
 app.post("/api/mirrors/request-changes", (c) => handleMirrorRequestChanges(c.req.raw, c.env));
 app.post("/api/mirrors/claim-timeout", (c) => handleMirrorClaimTimeout(c.req.raw, c.env, ctxOf(c)));
-app.post("/api/mirrors/verdict", (c) => handleMirrorVerdict(c.req.raw, c.env, ctxOf(c)));
-app.post("/api/mirrors/payout", (c) => handleMirrorPayout(c.req.raw, c.env, ctxOf(c)));
+app.post("/api/mirrors/verdict", (c) => {
+  if (!isAuthorized(c.req.raw, c.env)) return bad("unauthorized", 401);
+  return handleMirrorVerdict(c.req.raw, c.env, ctxOf(c));
+});
+app.post("/api/mirrors/payout", (c) => {
+  if (!isAuthorized(c.req.raw, c.env)) return bad("unauthorized", 401);
+  return handleMirrorPayout(c.req.raw, c.env, ctxOf(c));
+});
 // Manual ops escrow — front NEAR for any mirror (crypto or fiat path).
 app.post("/api/mirrors/escrow", async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as Record<string, string>;

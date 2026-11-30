@@ -22,6 +22,7 @@ import {
   putSourceStamp, releaseFeedLock, FEED_TTL_MS, type SourceStamp,
 } from "./feedstore";
 import type { Env, FeedDoc, FeedRecord, MirrorListing, MirrorOffer } from "./types";
+import { guardedFetch } from "./ssrf";
 
 const UA = { "user-agent": "widespread-feed/1.0", accept: "application/json" };
 const FETCH_TIMEOUT_MS = 8000;
@@ -615,7 +616,7 @@ async function pollOlas(env: Env): Promise<FeedRecord[]> {
   const registry = env.OLAS_REGISTRY ?? "0xE49CB081e8d96920C38aA7AB90cb0294ab4Bc8EA";
   const tokens = await readTokenUris(rpc, registry, 60).catch(() => []);
   const metas = await Promise.all(tokens.map(async (t) => {
-    const m = await fetch(t.uri).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Record<string, unknown> | null;
+    const m = await guardedFetch(t.uri).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Record<string, unknown> | null;
     return { id: t.id, m };
   }));
   return metas.filter(({ m }) => m?.name).map(({ id, m }) => ({

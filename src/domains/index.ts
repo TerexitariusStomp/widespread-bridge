@@ -3,9 +3,10 @@
 import { packs } from "./social";
 import { computePacks } from "./compute";
 import { lifeCapacityPacks } from "./lifecapacity";
+import { contributoryPacks } from "./contributory";
 import type { DomainPack, MarketRef, ClaimRef, ValidateResult } from "./types";
 
-const allPacks = [...packs, ...computePacks, ...lifeCapacityPacks];
+const allPacks = [...packs, ...computePacks, ...lifeCapacityPacks, ...contributoryPacks];
 
 export function getDomain(name: string | undefined): DomainPack | null {
   if (!name) return null;

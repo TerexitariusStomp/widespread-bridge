@@ -4,6 +4,7 @@
 // settles if a recipient is bound, and stores the verdict for audit.
 
 import { oracleEnv, signVerdict } from "./oracle";
+import { botVerdictAuthorized } from "./auth";
 import { forgeFor } from "./forges";
 import type { Env, PayoutReceipt } from "./types";
 
@@ -38,7 +39,13 @@ interface BotVerdictRecord {
 
 const verdictKey = (repo: string, issue: number) => `botverdict:${repo}:${issue}`;
 
-export async function handleBotVerdict(env: Env, body: BotVerdictBody): Promise<Response> {
+export async function handleBotVerdict(env: Env, body: BotVerdictBody, req?: Request): Promise<Response> {
+  // This endpoint mints oracle-signed verdicts — it cannot run open.
+  // Caller authenticates via BOT_VERDICT_TOKEN (→ ATTEST_SECRET →
+  // ADMIN_TOKEN → DEV_OPEN). body.bot is a record field, not identity.
+  if (req && !botVerdictAuthorized(req, env)) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
   const repo = body.repo ?? "";
   const issue = Number(body.issue ?? body.pr ?? 0);
   const verdict = body.verdict ?? "";

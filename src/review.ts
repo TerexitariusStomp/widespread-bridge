@@ -9,6 +9,7 @@ import { attestClaim } from "./ecosystem";
 import { getBounty, getRecord, putRecord } from "./store";
 import { getDeclared } from "./declare";
 import type {
+  OpLogEntry,
   Bounty,
   Env,
   PayoutReceipt,
@@ -48,6 +49,25 @@ function claimantFor(claim: ShipClaim, bounty: Bounty | null, actor: string): st
   return null;
 }
 
+/** Retract/tombstone pass: seqs a same-actor `retract` op has withdrawn.
+ *  Tombstones gate only UNPROCESSED claims — a settled claim keeps its
+ *  receipt (rollback of paid work goes through disputes, not tombstones). */
+function retractedSeqs(
+  entries: OpLogEntry[],
+  adapter: { retractionTarget?(e: OpLogEntry): number | null }
+): Set<number> {
+  if (!adapter.retractionTarget) return new Set();
+  const bySeq = new Map(entries.map((e) => [e.seq, e]));
+  const out = new Set<number>();
+  for (const e of entries) {
+    const t = adapter.retractionTarget(e);
+    if (t == null) continue;
+    const target = bySeq.get(t);
+    if (target && target.actor === e.actor) out.add(t);
+  }
+  return out;
+}
+
 /**
  * Review one op-log entry end to end. Returns the persisted record;
  * throws only on malformed requests (unknown repo / missing seq).
@@ -73,6 +93,9 @@ export async function runReview(
   // different hash is a new claim and earns a fresh review + payout.
   const stored = await getRecord(env, repo, seq);
   if (stored && !opts.force && stored.claim.hash === entry.hash) return stored;
+  if (retractedSeqs(entries, adapter).has(seq)) {
+    throw new Error(`entry ${seq} was retracted by its claimant`);
+  }
   // Same-claim prior → reuse its settlement record rather than re-queue
   // (idempotent release). Different-hash prior → a new claim; its payout
   // record is keyed to the new entry hash.
@@ -390,7 +413,8 @@ export async function reviewOutstanding(
 ): Promise<ReviewRecord[]> {
   const { adapter, binding } = forgeFor(env, repo);
   const entries = binding ? await adapter.fetchClaims(binding, repo) : [];
-  const shipEntries = entries.filter((e) => adapter.isClaim(e));
+  const retracted = retractedSeqs(entries, adapter);
+  const shipEntries = entries.filter((e) => adapter.isClaim(e) && !retracted.has(e.seq));
   const out: ReviewRecord[] = [];
   for (const entry of shipEntries.slice(-limit)) {
     const stored = await getRecord(env, repo, entry.seq);

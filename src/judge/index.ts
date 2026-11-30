@@ -78,5 +78,64 @@ export async function recordJudgeOutcome(env: Env, model: string, confidence: nu
   const n = (cal?.n ?? 0) + 1;
   const err = Math.abs(confidence - (correct ? 1 : 0));
   const ece = ((cal?.ece ?? 0) * (n - 1) + err) / n;
-  await env.CLAIMS.put(`jcal:${model}`, JSON.stringify({ n, ece }));
+  await env.CLAIMS.put(`jcal:${model}`, JSON.stringify({ ...cal, n, ece }));
+}
+
+/** VoirDire counterfactual debiasing (arXiv 2611.00491): score each
+ * target under a paired surface-attribute intervention (prompt-layout
+ * permutation — the "who" stays fixed, the "how it's presented" flips).
+ * |s1−s2| measures the judge's sensitivity along a nuisance direction;
+ * attenuation = mean − κ·|delta| pulls nuisance-sensitive scores toward
+ * the floor so order/layout-driven confidence can't win a contest.
+ * Rolling mean delta lands on jcal: as `vd` — a judge whose deltas stay
+ * high is flagged as surface-sensitive, not precise. */
+export function voirDireAttenuate(s1: number, s2: number, kappa = 1): number {
+  return Math.max(0, Math.min(1, (s1 + s2) / 2 - kappa * Math.abs(s1 - s2)));
+}
+export async function recordVoirDireDelta(env: Env, model: string, delta: number): Promise<void> {
+  const cal = (await env.CLAIMS.get(`jcal:${model}`, "json").catch(() => null)) as
+    { n?: number; ece?: number; vd?: number; vd_n?: number } | null;
+  const vdN = (cal?.vd_n ?? 0) + 1;
+  const vd = ((cal?.vd ?? 0) * (vdN - 1) + delta) / vdN;
+  await env.CLAIMS.put(`jcal:${model}`, JSON.stringify({ ...cal, vd, vd_n: vdN }));
+}
+
+/** Logprob-derived confidence (Phase A): probability mass on the verdict
+ * token beats the self-reported confidence field — the model can't
+ * inflate what it can't edit. `content` is choices[0].logprobs.content;
+ * we walk tokens until the `"key":` position, then sum top_logprobs mass
+ * over positive vs negative continuations. Returns null when the API
+ * gave no logprobs — caller falls back to self-reported conf. */
+export function verdictMass(
+  content: { token: string; logprob: number; top_logprobs?: { token: string; logprob: number }[] }[] | undefined,
+  key: string,
+  posRe: RegExp,
+  negRe: RegExp,
+): number | null {
+  if (!content?.length) return null;
+  const norm = (t: string) => t.replace(/^[^A-Za-z0-9]+/, "");
+  let acc = "";
+  for (let i = 0; i < content.length; i++) {
+    acc += content[i].token;
+    if (new RegExp(`"${key}"\\s*:\\s*["']?$`).test(acc) && i + 1 < content.length) {
+      const nt = content[i + 1];
+      let pos = 0, neg = 0;
+      const seen = new Set();
+      for (const tl of nt.top_logprobs ?? []) {
+        const p = Math.exp(tl.logprob);
+        const tn = norm(tl.token);
+        seen.add(tn);
+        if (posRe.test(tn)) pos += p;
+        else if (negRe.test(tn)) neg += p;
+      }
+      // chosen token's mass — only when it isn't already a top candidate
+      const cn = norm(nt.token);
+      if (!seen.has(cn)) {
+        if (posRe.test(cn)) pos += Math.exp(nt.logprob);
+        else if (negRe.test(cn)) neg += Math.exp(nt.logprob);
+      }
+      return pos + neg > 0 ? pos / (pos + neg) : null;
+    }
+  }
+  return null;
 }

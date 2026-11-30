@@ -26,6 +26,9 @@ export function fakeEnv(over: Partial<Env> = {}): Env {
   return {
     CLAIMS: fakeKV() as unknown as Env["CLAIMS"],
     ATTEST_SECRET: "test-attest-secret",
+    // unit tests exercise handler logic under the dev-open posture;
+    // auth enforcement itself is covered by dedicated 401 tests.
+    DEV_OPEN: "1",
     NEAR_CONTRACT: "wide-mkt-11561.testnet",
     NEAR_RPC_URL: "https://rpc.testnet.near.org",
     ...over,
