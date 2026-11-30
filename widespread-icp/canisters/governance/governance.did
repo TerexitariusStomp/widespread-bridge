@@ -1,0 +1,17 @@
+service : (opt text) -> {
+  // Execute after timelock. The call runs with this canister as caller —
+  // it is a controller of the target.
+  execute : (nat64) -> (text);
+  getConfig : () -> (text) query;
+  getProposal : (nat64) -> (text) query;
+  // Snapshot the electorate from the market canister's oracle registry:
+  // owner principal -> bond weight. Proposer must be an elector (or
+  // controller for bootstrap).
+  propose : (text, text, text, text) -> (text);
+  // Resolve a proposal once voting ends. Pass = yes > no AND
+  // yes*10000 >= quorumBps*totalWeight. Passing starts the timelock.
+  resolve : (nat64) -> (text);
+  setElectorateSource : (text) -> (bool);
+  setTiming : (opt text, opt text) -> (bool);
+  vote : (nat64, text) -> (text);
+}

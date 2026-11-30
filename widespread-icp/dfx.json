@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "canisters": {
+    "market":      { "type": "rust", "package": "widespread-market",      "candid": "canisters/market/market.did" },
+    "treasury":    { "type": "rust", "package": "widespread-treasury",    "candid": "canisters/treasury/treasury.did" },
+    "events":      { "type": "rust", "package": "widespread-events",      "candid": "canisters/events/events.did" },
+    "governance":  { "type": "rust", "package": "widespread-governance",  "candid": "canisters/governance/governance.did" },
+    "entity":      { "type": "rust", "package": "widespread-entity",      "candid": "canisters/entity/entity.did" }
+  }
+}

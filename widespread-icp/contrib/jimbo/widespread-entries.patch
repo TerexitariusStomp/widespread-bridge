@@ -1,0 +1,16 @@
+--- a/agents.json
++++ b/agents.json
+@@ -0,0 +1,14 @@
++  "widespread": {
++    "description": "Widespread verified-work protocol — escrowed markets with evidence-bound verdicts. Commission markets, verified deliverables, and juror-resolved disputes.",
++    "endpoint": "https://<market-canister>.icp0.io",
++    "surfaces": {
++      "mcp": "/mcp (JSON-RPC read tools)",
++      "a2a": "/a2a",
++      "agent_card": "/.well-known/agent-card.json",
++      "openapi": "/openapi.json",
++      "skill": "/skill.md"
++    },
++    "market_kind": "commission-booth — pay escrowed → deliverable verified by bonded panel",
++    "note": "tasern-impact pack verifies reactor fires, carbon retirements, charity drips as claim evidence legs"
++  }

@@ -1,0 +1,16 @@
+[package]
+name = "widespread-treasury"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ic-cdk = { workspace = true }
+ic-stable-structures = { workspace = true }
+candid = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ic-cdk-timers = "0.12"
+icrc-ledger-types = { workspace = true }

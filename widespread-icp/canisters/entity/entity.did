@@ -1,0 +1,25 @@
+service : (opt text) -> {
+  // Execute an allowlisted call as this canister. `allowedCalls` entries
+  // are "canister:method" or "canister:*" — the entity can only do what
+  // its mandate declares.
+  act : (text, text, text) -> (text);
+  // Apply a template: seeds the mandate shape. Controller-gated like
+  // setMandate — templates pick the *form*, the operator still fills the
+  // concrete allowlists after.
+  applyTemplate : (text) -> (bool);
+  balance : (text) -> (text);
+  // DID-ish descriptor: principal id + mandate + declared capacity dims.
+  didDocument : () -> (text) query;
+  getAction : (nat64) -> (text) query;
+  getMandate : () -> (text) query;
+  listActions : (opt nat64, opt nat64) -> (text) query;
+  listTemplates : () -> (text) query;
+  // Treasury spend: the mandate's `allowedRecipients` + `maxPerTx` bound
+  // it. Callable by anyone — the rules, not a caller's keys, decide.
+  send : (text, text, text, opt text) -> (text);
+  // Mandate changes only through governance (controller) — that is the
+  // SWITCHING mechanism: objective updates are governance-gated and the
+  // drift is visible in the action log.
+  setMandate : (text) -> (bool);
+  whoami : () -> (text) query;
+}

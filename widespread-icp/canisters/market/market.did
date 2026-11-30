@@ -1,0 +1,556 @@
+type HttpRequest = record {
+  url : text;
+  method : text;
+  body : blob;
+  headers : vec record { text; text };
+};
+type HttpResponse = record {
+  body : blob;
+  headers : vec record { text; text };
+  status_code : nat16;
+};
+service : (opt text, opt text, opt text) -> {
+  // Agent binds its own controller — the human that funds it. Initiated
+  // by the agent principal only; once bound, only the controller can
+  // re-bind (a captured agent key can't rotate the leash).
+  agentBindController : (text) -> (bool);
+  // Controller sets the leash parameters: caps (perClaimWei/perDayWei
+  // stake limits) and optional enabledUntil (dead-man's leash — absent
+  // or "0" = run until stopped).
+  agentConfigure : (text, opt text, opt text) -> (bool);
+  // Controller flips the leash mode. `stopped` gates new claims (the
+  // funding stop); `frozen` additionally gates outbound credit (agent-
+  // chosen key insurance — the agent may also self-freeze as a panic
+  // button, but only the controller thaws). `enabled` resumes.
+  agentSetMode : (text, text) -> (bool);
+  agentStatus : (opt text) -> (text) query;
+  // /api/feed — markets + recent records, feed-doc shaped.
+  apiFeed : () -> (text) query;
+  // /api/feed.md — the feed as markdown (worker feed.md port).
+  apiFeedMd : () -> (text) query;
+  // /api/feed.rss — the feed as an RSS 2.0 document.
+  apiFeedRss : () -> (text) query;
+  apiKeys : () -> (text) query;
+  apiLocator : () -> (text) query;
+  apiReceipt : (text, opt text) -> (text) query;
+  apiUsage : () -> (text) query;
+  // Appeal a ruled court inside its window → redraw 2n+1 jurors,
+  // prior juror keys and owners excluded (escalation = bigger, fresher
+  // peers). Caller holds a bonded seat. The appellate ruling is final.
+  appealCourt : (text, opt text) -> (text);
+  attest : (text) -> (text);
+  // Verified attestation — a bonded seat submits pack legs; the canister
+  // runs the deterministic evalCheck (the same pure fn every light client
+  // can re-run — the verdict is recomputable, not trusted). Pass stamps
+  // packAttested.{pack} on the claim. This is what work-credit consumes.
+  attestClaim : (text, text, text, text) -> (text);
+  // Free-tier diligence: any caller submits candidate legs for a claim.
+  // No stamping — rep only when a bonded seat's attestClaim converges on
+  // the same pack (the scoutFlag pattern: never self-rewarding).
+  attestEvidence : (text, text, text, text) -> (text);
+  bondOracle : (text, text) -> (text);
+  // Configure a bridgeable token. Controller-gated. `spec`:
+  // {capWei, deployments:{chainId:{adapter,token}}, confirmations:{chainId:N},
+  // bucket:{maxWei, ratePerSecWei}} — the contract-side xERC20 bucket is
+  // mirrored here; BOTH layers enforce (the C0+rΔ bound applies at every
+  // release path).
+  bridgeConfigure : (text, text) -> (text);
+  // Confirm a broadcast bridgeIn landed (receipt status 0x1); a failed
+  // mint releases the outId back to `window` for retry.
+  bridgeConfirmIn : (text) -> (text);
+  // Watchtower dispute — a bonded oracle seat flags a burn proof.
+  // Freezes execution; a controller resolves (fraud → rejected, with
+  // the dispute recorded for bond consequences).
+  bridgeDispute : (text, text) -> (text);
+  // Execute a due bridge_out → sign bridgeIn on the destination adapter.
+  // Permissionless once the window lapses (deterministic checks); the
+  // per-chain rate bucket must admit the amount. Watchtower disputes
+  // freeze execution.
+  bridgeExecute : (text) -> (text);
+  bridgeGet : (text) -> (text) query;
+  bridgeList : (opt int64) -> (text) query;
+  // Submit a burn transaction for verification. Anyone may file — the
+  // canister independently confirms the receipt on ≥2 RPC sources:
+  // status ok, `to` == the deployment adapter, a BridgeOut log with
+  // matching data, and ≥ configured block depth. Then the challenge
+  // window starts (scaled by share of cap moved).
+  bridgeOut : (text, text, text) -> (text);
+  // Controller resolution of a disputed bridge_out.
+  bridgeResolve : (text, bool) -> (text);
+  bridgeSupply : (text) -> (text) query;
+  // Broadcast a bounty to discovery feeds (the worker's
+  // /api/bounty/broadcast) — a broadcast record per bounty.
+  broadcastBounty : (text, opt text) -> (text);
+  // Public C(t) index — per-dim verified-capacity totals + pending
+  // re-verifications. The objective function made legible.
+  capacityIndex : () -> (text) query;
+  // AK69-style composite — verified production per capital,
+  // non-compensatorily aggregated (geometric mean over (1+points): a
+  // thin capital drags the score, per JRC/COINr composite methodology).
+  // Soul-bound by construction — rep records aren't transferable.
+  capitalScore : (text) -> (text) query;
+  // Juror casts a ruling. Caller must own a drawn seat. First ruling to
+  // reach strict majority (> size/2) applies through apply_dispute_ruling.
+  castRuling : (text, opt text, text, text) -> (text);
+  // Challenge the pending compliant evidence inside its window — bond is
+  // the market's disputeBondYocto (or default). Freezes tranche claims.
+  challengeHealth : (text, text, int64, opt text) -> (text);
+  // Beneficiary claims the current epoch's tranche. Checks are re-evaluated
+  // at claim time — health, open challenge, epoch freshness, budget.
+  claimTranche : (text) -> (text);
+  cleanupExpired : (text, opt int64, opt int64) -> (text);
+  // Cancel an open bounty — the worker's DELETE /api/bounties/:owner/:repo.
+  // Controller-gated; locked funds return to the payer's credit.
+  closeMarket : (text) -> (text);
+  // Sponsor closes the commitment. Healthy-and-unclaimed tranches are
+  // forfeited by the sponsor's choice; remaining budget refunds to payer.
+  closeRecurring : (text) -> (text);
+  commitVerdict : (text, text, text) -> (text);
+  // External-chain deposit confirmation — the ≥2-source rule. A forged
+  // single RPC response is rejected: the receipt must confirm on the
+  // first two independent rpcSources before escrow credit is issued.
+  // Idempotent — a confirmed txHash credits exactly once.
+  confirmExternalDeposit : (text, text, text, text) -> (text);
+  coordinatorAudit : (opt int64) -> (text) query;
+  // The drill: recompute the audit chain + ledger consistency.
+  // Controller-gated (the DO's admin path).
+  coordinatorDrill : () -> (text);
+  coordinatorLeaderboard : () -> (text) query;
+  coordinatorStatus : () -> (text) query;
+  // Admin-create a funded bounty — the worker's POST /api/bounties.
+  // Controller-gated: the credit book must already hold the funding.
+  createBounty : (text, text, opt text) -> (text);
+  // Create a job — the market's escrow is the authorization: caller is
+  // a controller or supplies an open marketId (same rule as the DO).
+  createJob : (text) -> (text);
+  createMarket : (
+      text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt int64,
+      opt text,
+      opt int64,
+      opt vec text,
+      opt text,
+      opt text,
+      opt bool,
+    ) -> (text);
+  createRecurringMarket : (
+      text,
+      opt text,
+      opt text,
+      text,
+      text,
+      text,
+      text,
+      opt bool,
+      opt text,
+      opt text,
+      opt int64,
+      opt vec text,
+      opt text,
+      opt text,
+      opt int64,
+      opt text,
+    ) -> (text);
+  creditOf : (text) -> (text) query;
+  deactivateOracle : (text) -> (bool);
+  // Declare intent to fund — a public declaration record (the worker's
+  // /api/bounty/declare). Anyone may declare; funding is separate.
+  declareBounty : (text) -> (text);
+  delRecord : (text, text) -> (bool);
+  // Delegated deliberation — constitutionRef as a live endpoint:
+  // POST the decision request to the hat's constitution URL via HTTPS
+  // outcall (worker delegatedStance port). Empty verdict = endpoint down.
+  delegatedStance : (text, text) -> (text);
+  deposit : (text) -> (text);
+  // Mark a dispatch — funder notes on a claim's review state.
+  dispatchMark : (text, text, opt text, opt text) -> (text);
+  // Settle a dispatch — release the winning claim (the funder's accept).
+  dispatchSettle : (text, text) -> (text);
+  dispatchSubmissions : (text) -> (text) query;
+  dispute : (text, text, opt text, opt text) -> (text);
+  // Dispute freezes the outcome pending adjudication — payment itself
+  // already settled; remedies flow through reputation.
+  disputeOutcome : (text, opt text) -> (text);
+  earningsFor : (text) -> (text) query;
+  // Auto-leg fetch + assembly + verdict in one call. `subject` =
+  // {chainId, contract, symbol?, params?}. Fetches public market data
+  // (DexScreener — keyless), builds whatever auto legs the data supports,
+  // and returns the assembled legs plus the evalCheck verdict. Legs the
+  // data can't establish surface as missingLegs — never fabricated.
+  evalAuto : (text, text) -> (text);
+  // Deterministic verdict assembly. `legs` = {"<legId>": {"pass": bool,
+  // "evidence": ...}}. Returns verdict + failed/missing/unknown legs —
+  // evidence-bound output; overrides are the caller's event to record.
+  evalCheck : (text, text) -> (text) query;
+  // Execute a pinned evaluator on input JSON — deterministic, fuel-
+  // metered, sandboxed (no host imports exist). Returns the leg result
+  // shaped for evalCheck. Query: evaluation is pure compute.
+  evalWasm : (text, text) -> (text) query;
+  // The canister's chain-key EVM address (compressed pubkey → keccak
+  // tail). Cached — key derivation is deterministic.
+  evmAddress : (opt text) -> (text);
+  // Bridge/mint call on an xERC20 adapter: mint(to, amount) or
+  // bridgeIn(to, amount, outRef). Controller-gated; the cross-chain
+  // flows call it internally.
+  evmMint : (text, text, text, text, opt text) -> (text);
+  // Generic controller-gated EVM transaction: build EIP-1559 →
+  // threshold-sign → broadcast → return tx hash. The primitive every
+  // EVM-side effect (mint, bridgeIn, payout) rides on.
+  evmSendTx : (text, text, text, opt text, opt nat64, opt text) -> (text);
+  // Finalize a ruled court once its appeal window lapses — applies the
+  // recorded ruling. Permissionless: the check is deterministic time.
+  finalizeCourt : (text, opt text) -> (text);
+  finalizeLosers : (text, opt int64, opt int64) -> (text);
+  // Finalize a settling market once its challenge window lapses —
+  // permissionless, deterministic-time. Open disputes freeze it; a
+  // ruling that resolves the dispute settles through apply_dispute_ruling.
+  finalizeSettle : (text) -> (text);
+  getChain : (text) -> (text) query;
+  getClaim : (text) -> (text) query;
+  getClaims : (text, opt int64, opt int64) -> (text) query;
+  getConfig : () -> (text) query;
+  getDisputes : (text) -> (text) query;
+  getJob : (text) -> (text) query;
+  getMarket : (text) -> (text) query;
+  getOracle : (text) -> (text) query;
+  getOutcome : (text) -> (text) query;
+  getPack : (text) -> (text) query;
+  getRecord : (text, text) -> (text) query;
+  getVerdicts : (text) -> (text) query;
+  // Earned stance — verdict history nudges declared prefs
+  // (worker earnedStance port). verdictsJson = [{spec, outcome}].
+  hatEarnedStance : (text, text) -> (text) query;
+  // Identity ref parse — erc8004:/at:///near (worker parseIdentityRef).
+  hatIdentity : (text) -> (text) query;
+  // Ranked opportunities — alignment × reward / estCost over open
+  // markets; vetoed specs excluded (worker hatsOpportunities port).
+  hatOpportunities : (text) -> (text) query;
+  // Dry-run the hidden check on caller-supplied input — payer or
+  // controller only. A claimant probing the check would reverse-engineer
+  // hidden criteria before claim time, so the gate is the whole point.
+  hiddenCheckProbe : (text, text) -> (text) query;
+  http_request : (HttpRequest) -> (HttpResponse) query;
+  // Update-call fallback: the HTTP gateway upgrades requests to update
+  // calls when the query response isn't certified. Serving dynamic JSON
+  // this way makes /api/*, /mcp, /a2a reachable on the canonical domain
+  // with consensus-verified bodies — slower than a query but trustworthy.
+  http_request_update : (HttpRequest) -> (HttpResponse);
+  identityBind : (text, text, text, text) -> (text);
+  identityChallenge : (text, text, text) -> (text) query;
+  importClaim : (text) -> (text);
+  // Controller-gated credit seeding — testnets, and importing external
+  // balances (e.g. the legacy NEAR contract's locked escrow). Controllers
+  // already hold upgrade keys, so this adds no trust surface.
+  importCredit : (text, text) -> (text);
+  importMarket : (text) -> (text);
+  // Controller-gated, idempotent seed of the launch registry. Callable on
+  // live canisters (init only runs on first install).
+  initChains : () -> (bool);
+  initPacks : () -> (bool);
+  // Issue a hat — a role delegation spec object. Controller-gated:
+  // org charts are authority surfaces, same gating as packs/chains.
+  issueHat : (text, text, text, text, opt text, opt text) -> (text);
+  // Volunteer rejects — requeue for another node.
+  jobReject : (text, opt text) -> (text);
+  // Volunteer submits its result — must be the assigned node's owner.
+  // Validated against the taskType spec; done → rep + ledger + audit.
+  jobResult : (text, text, opt text) -> (text);
+  // Judge a payload through a seat's configured endpoint — POSTs an
+  // OpenAI-compatible chat/completions body, returns the verdict text.
+  // The outcall IS the judging: no operator holds a key, the seat id
+  // is the accountable party for the response.
+  judgeViaEndpoint : (text, text) -> (text);
+  // Oracle leaderboard — verdicts won, slashes, bond standing. Ranked by
+  // verdicts minus slashes (reputation is earned, not bought).
+  leaderboard : () -> (text) query;
+  // Bind a claim to a mirror — mirror status → "claimed" (transitions to
+  // paid/refunded happen automatically via sync_mirrors on settle).
+  linkMirrorClaim : (text, text, text) -> (bool);
+  listAll : (opt int64, opt int64) -> (text) query;
+  listBindings : (text) -> (text) query;
+  // Funded-work registry: open markets with locked bounty — the
+  // worker's /api/bounties, sourced from our own market set.
+  listBounties : () -> (text) query;
+  listChains : (opt text) -> (text) query;
+  listDispatches : () -> (text) query;
+  listHats : (opt text) -> (text) query;
+  listMirrors : (opt text) -> (text) query;
+  listOpen : (opt int64, opt int64) -> (text) query;
+  listOracles : () -> (text) query;
+  listPacks : () -> (text) query;
+  listRecords : (text) -> (text) query;
+  // Canary-deposit attestation: ops proved the detection path end-to-end
+  // (send value → canister detects → credits). Controller records it.
+  markChainCanary : (text) -> (bool);
+  // Register a mining burn — an allow-listed RegNet-token burn on its
+  // native chain. Same verification posture as bridgeOut: >=2
+  // independent RPC receipts + status + a canonical ERC-20 burn signal
+  // (Transfer to 0x0 / dead). Points = raw amount × per-token rateBps
+  // (config `burnRates`) — the $-normalization is a governance-set rate,
+  // not a trusted oracle.
+  mineBurn : (text, text, text, text) -> (text);
+  // Self-discovery surface for thin clients — the lanes a principal can
+  // mine through right now. Phone-scale mining is discovery, not compute.
+  minerCard : (text) -> (text) query;
+  miningBurns : (opt nat64) -> (text) query;
+  // Close the epoch if rolled: snapshot wc:/bc: → α/β weights →
+  // deterministic Tullock draw → evmMint to winner's payout address
+  // (canister EOA pays gas) → emit tx → counters roll. Permissionless
+  // poke — all inputs are deterministic; the mint is the only effect.
+  miningCloseEpoch : () -> (text);
+  miningConfigure : (text) -> (bool);
+  miningCredits : (opt text) -> (text) query;
+  miningEpoch : () -> (text) query;
+  // Accrued-but-unminted emission for a principal.
+  miningOwed : (opt text) -> (text) query;
+  // Pull-mint accrued emission to the caller's bound EVM payout address.
+  // Permissionless in the sense that anyone can call it — the mint always
+  // goes to the ACCOUNT OWNER's bound address, so a keeper can trigger it.
+  miningWithdraw : () -> (text);
+  // Agent claims a mirror listing — binds the claim to a market
+  // (the worker's POST /api/mirrors/claims).
+  mirrorClaim : (text, text, text) -> (text);
+  // Agent-side payout record for a settled mirror.
+  mirrorPayout : (text) -> (text) query;
+  // Funder requests changes on a mirror claim — reopens the mirror.
+  mirrorRequestChanges : (text, opt text) -> (text);
+  // Same path for `release` (non-payer quorum settlement on NEAR rail).
+  nearRelease : (
+      text,
+      text,
+      text,
+      text,
+      text,
+      text,
+      opt text,
+      opt text,
+      opt text,
+    ) -> (text);
+  // Sign + broadcast a `submitVerdict` on the deployed NEAR market contract.
+  // Controller-gated (the adjudicator/governance drives this seat); the
+  // NEAR side still enforces seat registration + owner authorization.
+  nearSubmitVerdict : (
+      text,
+      text,
+      text,
+      text,
+      text,
+      text,
+      opt int64,
+      text,
+      opt text,
+      opt text,
+      opt text,
+    ) -> (text);
+  // Honest exit — in-flight assignments release for re-dispatch.
+  nodeExit : (text) -> (bool);
+  nodeHeartbeat : (text) -> (bool);
+  // ws→poll substitution: the node's outstanding assignments.
+  // Caller must own the node — results/dispatches are per-principal.
+  nodePoll : (text) -> (text) query;
+  // Draw a court for an open dispute. Caller must be a bonded oracle
+  // owner or controller (prevents draw-spam; the draw itself is fair).
+  // `size` defaults to 3.
+  openCourt : (text, opt text, opt nat64) -> (text);
+  // Operator rollup — the human DID is the principal; node ids are
+  // instruments. Rolls rep + ledger across DID-bound nodes.
+  operatorRollup : (text) -> (text) query;
+  // Seat public key — add `ed25519:<b58>` as a function-call access key on
+  // the NEAR seat account, and register it via `registerOracle`.
+  oracleSeatPubkey : (opt text) -> (text);
+  // Per-pack quality counters — rubber-stamping observable: pass-rate
+  // ~1.0 + attester concentration is the signature. settle = packs
+  // attested on credited (winning/salvaged) claims.
+  packStats : (opt text) -> (text) query;
+  // Drift detection (Phase-5 integration adaptability): ping a chain's
+  // first declared rpcSource and record {ok, at} on the spec. Callable
+  // by anyone — probing is safe and keeps registry health legible;
+  // the tick schedule and self-maintenance markets drive cadence.
+  probeChain : (text) -> (text);
+  // Protocol state snapshot — counts + config, not internals.
+  protocol_state : () -> (text) query;
+  // Controller publishes a doc (agent-card, openapi, skill, feed snapshot…).
+  publishDoc : (text, text, text) -> (bool);
+  // Publish a market mirror — an external market/bounty listing that
+  // points at (or funds) one of our markets.
+  publishMirror : (text, text, opt text, opt text) -> (text);
+  putRecord : (text, text, text) -> (text);
+  ratifyChain : (text) -> (bool);
+  // Consensus-queried evidence recomputation. Pulls each claimed
+  // commit's unified diff through an HTTPS outcall — `diffUrlTemplates`
+  // are `{sha}`-templated URLs (forge `/commits/{sha}/diff` or GitHub
+  // `/commit/{sha}.patch` — the two sources the worker tries, now fetched
+  // by the replicas, not the bridge). Recomputes file/line counts +
+  // context-insensitive patch fingerprints, crosschecks against the
+  // claim's self-reported stats, and stores the result on the claim.
+  // 
+  // Caller: the claimant, an active bonded seat, or a controller —
+  // same gate as horizon checks (deterministic recompute is a public
+  // good, but outcalls cost cycles so it isn't unauthenticated).
+  recomputeEvidence : (text, text, vec text) -> (text);
+  // Force-refresh the certified read-route snapshots — normally the tick
+  // does it; controllers can poke it after state-changing admin calls.
+  refreshSnapshots : () -> (bool);
+  refund : (text) -> (text);
+  // Refusal receipts for a principal — the denied-action evidence log.
+  refusalsFor : (opt text) -> (text) query;
+  // Permissionless registration: spec JSON + credit bond. Validation is
+  // structural — a bad spec simply fails its canary later.
+  registerChain : (text, text) -> (text);
+  // Register a DID's ed25519 key (hex) — needed for signed revokes.
+  // Controller, or self-service for `did:icp:<caller>`.
+  registerDidKey : (text, text) -> (bool);
+  // Hidden-check registration — the funder commits `acceptanceHash` at
+  // market create (claimants see only the commitment), then pins the
+  // check wasm here under hc:{marketId}. The blob is never queryable
+  // and the check is never claimant-callable: it runs exactly once,
+  // in-consensus, inside `release` — "no LLM judge can be talked past"
+  // because the acceptance check isn't a judge at all (Proven shape).
+  registerHiddenCheck : (text, text) -> (bool);
+  // LLM judge seat — the judge endpoint is config, not a held key: the
+  // model is a commodity (x402-payable), the seat's bond is what's
+  // bonded. Controller-gated registration since the endpoint defines
+  // what the seat "thinks".
+  registerJudgeSeat : (text, text, text, text) -> (bool);
+  // Register a volunteer node — owner = caller. taskTypes normalize
+  // (registered ranges, durable-gated 300+). did field cross-checks
+  // the identity bindings (verified only if a bind record exists).
+  registerNode : (text) -> (text);
+  registerOracle : (text, text) -> (bool);
+  // Burn-as-bond (second bond class): the juror bonds by *burning*
+  // value on a registered chain — irreversible sacrifice as credible
+  // signal (AK's own thesis). burnProof = {chainId, txHash, amountUsd}.
+  // The burn tx is verified as an evidence leg (operator/evAuto path);
+  // once recorded, disputes resolve on evidence — the bond is already
+  // burned, so there is nothing to confiscate: "slashing" a burned seat
+  // flags it (slashes count + deactivation), not forfeiture.
+  registerOracleBurn : (text, text) -> (bool);
+  // pinned_model seat — a distilled judge whose WEIGHTS are committed by
+  // gguf sha256 (CoT-Proxy distillation produces the artifact; this pin
+  // is the weight-binding TEE can't give — a TEE pins a model name, a
+  // gguf hash pins the model itself). Verdicts the seat casts stamp
+  // `modelPin`, so any verifier can rerun the exact artifact and replay
+  // the call — replayable verdicts for the first time.
+  registerOracleModel : (text, text, text, text, opt text) -> (bool);
+  // pinned_wasm seat registration — the owner pins a wasm evaluator
+  // blob (base64). The sha256 is recorded as the seat's code pin; the
+  // evaluator runs in-canister under fuel metering (see evalwasm.rs).
+  registerOracleWasm : (text, text, text) -> (bool);
+  // Pack admission is a security surface — controller-gated for now;
+  // permissionless registration routes through governance later.
+  registerPack : (text) -> (text);
+  release : (text, opt text, opt text, opt text) -> (text);
+  repFor : (text) -> (text) query;
+  resolveDispute : (text, opt text, text) -> (text);
+  resolveHandle : (text, text) -> (text) query;
+  // Arbitration: uphold = evidence invalid (AtRisk, vouching seats slashed,
+  // bond back to challenger); dismiss = evidence stands (bond to sink).
+  resolveHealthChallenge : (text, int64, text) -> (text);
+  // Trustee resolution of a frozen outcome.
+  resolveOutcome : (text, text) -> (text);
+  // Reveal a confidential spec's sealed copy — only to the bonded
+  // oracle whose pubkey it's sealed for (caller = that oracle's owner),
+  // a judge seat's owner, the payer, or a controller. The canister
+  // returns ciphertext, never plaintext — decryption is client-side.
+  revealSpec : (text, opt text) -> (text) query;
+  revealVerdict : (
+      text,
+      text,
+      text,
+      text,
+      opt int64,
+      opt text,
+      opt text,
+      text,
+    ) -> (text);
+  reverifyBinding : (text, text, text) -> (text);
+  revokeBinding : (text, text, text, opt text) -> (text);
+  revokeHat : (text, text) -> (bool);
+  runWorkflow : (text, opt text) -> (text) query;
+  // Scout flag — a free, rate-limited flag on a pending bridge_out.
+  // Rep only if a bonded seat later UPHOLDS a dispute on it — flags
+  // are never self-rewarding. (The unfunded watchtower lane.)
+  scoutFlag : (text, text) -> (text);
+  // Governed demand: the protocol's earned fee revenue (the sink's credit
+  // balance) recycles into bounties — endowment-free by construction.
+  // Controller/governance only; payer = the sink itself. Steered by the
+  // maximin capLedger — the same underweight signal that directs emission
+  // directs demand.
+  seedMarket : (text, text, opt text) -> (text);
+  setArbitrator : (text) -> (bool);
+  setChainKeyName : (text) -> (bool);
+  setEventsCanister : (text) -> (bool);
+  setFeeSink : (text) -> (text);
+  // Hat wearer (or a controller) updates stance — the worker has wearers
+  // write on-chain; here the holdership check is the same rule.
+  setHatStance : (text, text, text) -> (bool);
+  setLedger : (text) -> (bool);
+  setMirrorStatus : (text, text) -> (bool);
+  setPackActive : (text, bool) -> (bool);
+  setPayoutAddress : (text) -> (bool);
+  setWebhookSecret : (text, text) -> (bool);
+  // Shadow vote alongside a drawn court — unbonded juror-in-training.
+  // Convergence with the final ruling earns rep; misses cost nothing
+  // (standing, not stake, is the free-tier asset).
+  shadowVote : (text, opt text, text) -> (text);
+  shipClaim : (
+      text,
+      text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt text,
+      opt bool,
+      opt text,
+      opt text,
+    ) -> (text);
+  // Delegate stake to an agent — any principal, no approval. The agent
+  // never controls the keys (personhood: stake delegated, never keys).
+  // Ring-check: you can't sponsor your sponsor or yourself.
+  sponsorStake : (text, text) -> (text);
+  // Pull unused delegation back — revocable until locked into a claim.
+  sponsorWithdraw : (text, text) -> (text);
+  // Deterministic stance check — port of the worker's stanceScore over
+  // the canister hat record. hatKey = "<orgId>:<hatId>".
+  stanceCheck : (text, text) -> (text) query;
+  // Oracle-submitted evidence for an epoch. Quorum of compliant votes opens
+  // a challenge window; quorum of noncompliant votes drives AtRisk now.
+  submitHealthEvidence : (
+      text,
+      text,
+      int64,
+      bool,
+      opt text,
+      text,
+      opt int64,
+    ) -> (text);
+  // Re-verification result on a due market — oracle or controller.
+  // ok=false breaches: the original capacity delta reverses (negative
+  // evidence flows as freely as positive).
+  submitHorizonCheck : (text, opt text, bool) -> (text);
+  // Watcher-submitted outcome attestation — paid party can never
+  // attest their own outcome; only valid after the horizon elapses.
+  submitOutcome : (text, opt text, opt text) -> (text);
+  submitVerdict : (text, text, text, text, opt int64, text, opt text) -> (text);
+  suspendChain : (text) -> (bool);
+  // Sweep a legged parent's residual escrow back to the payer once every
+  // child is terminal (paid/refunded) — or unconditionally after
+  // legsDeadlineNs so a straggler leg can't hold the remainder hostage.
+  // Children keep their own books; only the parent's residual moves.
+  sweepParent : (text) -> (text);
+  tickHealth : (text) -> (text);
+  webhook : (text, text, opt text, opt text) -> (text);
+  withdraw : (text) -> (text);
+  withdrawClaim : (text, text) -> (bool);
+}

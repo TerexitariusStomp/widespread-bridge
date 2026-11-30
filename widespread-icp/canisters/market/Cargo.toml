@@ -1,0 +1,33 @@
+[package]
+name = "widespread-market"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ic-cdk = { workspace = true }
+ic-stable-structures = { workspace = true }
+candid = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+icrc-ledger-types = { workspace = true }
+sha2 = "0.10"
+ic-cdk-timers = "0.12"
+bs58 = "0.5.1"
+base64 = "0.23.1"
+wasmi = "0.50"
+ic-http-certification = "4.0.1"
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "digest", "pkcs8"] }
+hmac = "0.12.1"
+libsecp256k1 = "0.6.0"
+
+[dev-dependencies]
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "digest", "pkcs8"] }
+base64 = "0.23"
+candid.workspace = true
+pocket-ic = "16.1.0"
+serde_json.workspace = true
+sha2 = "0.10"
+wat = "1"

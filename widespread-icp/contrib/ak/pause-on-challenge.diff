@@ -1,0 +1,21 @@
+// pause-on-challenge — the challenge-window primitive applied to AK's
+// miner lifecycle. Shape only (their contract isn't public); the seam:
+// an open challenge against a RegNet freezes *that RegNet's* burns/miner
+// accrual until the challenge resolves — same freeze-then-resolve
+// discipline as our health-challenge windows.
+//
+// Suggested addition to the miner canister/contract:
+
+// state: challenges[regnet] = {openedAt, disputeId, open}
+//
+// modifier notChallenged(regnet):
+//   require(!challenges[regnet].open, "regnet under challenge")
+//
+// - burnForGrit(regnet, ...)     → notChallenged(regnet)
+// - claimMiner(regnet, ...)      → notChallenged(regnet)
+// - round weight accounting      → challenged regnets contribute weight 0
+// - resolveChallenge(regnet, ok) → ok ? close : close + suspend(regnet)
+//
+// Why bounded: challenge freeze is scoped to the challenged RegNet, not
+// the whole round — a DoS-by-challenge against one token can't stall the
+// mining loop for the other eight.

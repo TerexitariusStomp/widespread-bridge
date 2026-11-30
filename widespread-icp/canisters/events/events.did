@@ -1,0 +1,30 @@
+type HttpRequest = record {
+  url : text;
+  method : text;
+  body : blob;
+  headers : vec record { text; text };
+};
+type HttpResponse = record {
+  body : blob;
+  headers : vec record { text; text };
+  status_code : nat16;
+};
+service : (opt vec text) -> {
+  addWriter : (text) -> (bool);
+  // Append a block. `tx` is a JSON value — the event payload
+  // (market/claim/verdict/dispute/tranche/treasury actions).
+  append : (text, text) -> (text);
+  getBlock : (nat64) -> (text) query;
+  getBlocks : (opt nat64, opt nat64) -> (text) query;
+  http_request : (HttpRequest) -> (HttpResponse) query;
+  initTxTypes : () -> (bool);
+  // Register a new impact-verb tx type. Controller-gated: canonical
+  // verbs are a governance surface; unknown kinds stay appendable anyway.
+  registerTxType : (text, vec text) -> (bool);
+  removeWriter : (text) -> (bool);
+  tip : () -> (text) query;
+  txTypes : () -> (text) query;
+  // Verify the chain from genesis to `upto` — replay check. O(n); callers
+  // page with verifyRange for long chains.
+  verifyRange : (opt nat64, opt nat64) -> (text) query;
+}

@@ -1,0 +1,44 @@
+service : (opt text, opt vec text) -> {
+  addMarket : (text) -> (bool);
+  addSpender : (text) -> (bool);
+  allocateDim : () -> (text) query;
+  dimTotals : () -> (text) query;
+  // Public escrow-vault view — registered counterparties, parks, and
+  // the attributed yield ledger.
+  escrowVaults : () -> (text) query;
+  executePayout : (text, opt text, text, text, opt text) -> (text);
+  // Approve a market canister then pull-deposit — rule-based escrow with
+  // no operator key (the treasury's own principal is the source).
+  fundMarket : (text, text, text) -> (text);
+  getConfig : () -> (text) query;
+  getPolicy : (text) -> (text) query;
+  getReceipt : (text) -> (text) query;
+  listVaults : () -> (text) query;
+  listWatched : () -> (text) query;
+  // Retries are safe: pending/unknown receipts can be re-driven by a
+  // controller after checking the ledger directly (claim-right preserved).
+  markReceipt : (text, text) -> (bool);
+  // Record escrowed principal parked in a vault — the ICRC-2 movement
+  // itself is the caller's op; this binds the attribution.
+  parkEscrow : (text, text, text) -> (text);
+  // Recall a park: principal returns (caller's op), observed yield is
+  // attributed across the vault's splits. yieldObserved is the delta
+  // measured against parked principal — negative reports claw back the
+  // attribution honestly.
+  recallEscrow : (text, text) -> (text);
+  // Tag fee income to a capacity dim. Callers: market canisters or
+  // controller. Dims: Ce, Ch, Ck, Cinst, Cm (unverifiable contributions
+  // accumulate under "untagged" and never win allocation).
+  recordIncome : (text, text) -> (bool);
+  // Register a yield-vault counterparty. splits = basis-point shares of
+  // observed yield: {causeBps, burnBps, poolBps}, sum <= 10000
+  // (remainder = principal-strength, stays with the escrow).
+  registerVault : (text, text, opt text) -> (text);
+  setDefaultLedger : (text) -> (bool);
+  setPolicy : (text, text) -> (bool);
+  sweep : (text) -> (text);
+  topUpCycles : (text, text, text, text) -> (text);
+  // Register a sibling canister for cycle top-ups. {canister, floor,
+  // refill} — all cycle counts in raw units.
+  watchCanister : (text) -> (bool);
+}
