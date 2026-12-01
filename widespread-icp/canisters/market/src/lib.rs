@@ -508,7 +508,7 @@ async fn deposit(amount: String) -> String {
     };
     let (res,): (Result<candid::Nat, icrc_ledger_types::icrc2::transfer_from::TransferFromError>,) =
         ic_cdk::call::Call::unbounded_wait(led, "icrc2_transfer_from")
-            .with_arg((args,)).await
+            .with_arg(args).await
             .expect("ledger call failed").candid_tuple()
             .unwrap();
     res.expect("icrc2_transfer_from refused");
@@ -538,7 +538,7 @@ async fn withdraw(amount: String) -> String {
     };
     let res: Result<(Result<candid::Nat, icrc_ledger_types::icrc1::transfer::TransferError>,), _> =
         ic_cdk::call::Call::unbounded_wait(led, "icrc1_transfer")
-            .with_arg((args,)).await.map(|r| r.candid_tuple().unwrap());
+            .with_arg(args).await.map(|r| r.candid_tuple().unwrap());
     match res {
         Ok((Ok(_),)) => { credit_move(POOL, "@@spent", amt); jret(json!({"sent": amt.to_string()})) }
         _ => { credit_move(POOL, &who, amt); jret(json!({"error": "transfer failed"})) }
@@ -3737,19 +3737,24 @@ async fn mining_close_body(closed: u64, cfg: &Value) -> String {
     let mint_amt = reward - burn_amt;
     let payout = effective_payout(&winner)
         .if_empty(winner.clone());
-    // mint via the token's deployment (adapter.bridgeIn or minter slot)
+    // mint via the token's deployment (adapter.bridgeIn or minter slot),
+    // or the AKK ledger canister when mintMode:"icrc" (unified emission).
     let dest = vs(&cfg, "mintChain").unwrap_or("base".into());
     let mut tx_hash = String::new();
     if mint_amt > 0 && reward > 0 {
-        let to_b: [u8; 20] = identity::hex_decode(&payout)
-            .and_then(|b| b.as_slice().try_into().ok())
-            .unwrap_or([0u8; 20]);
-        let data = evm::encode_mint(&to_b, mint_amt);
-        let adapter = vs(&cfg, "mintAdapter").unwrap_or_default();
-        if let Ok(r) = evm_send(&dest, adapter,
-            &format!("0x{}", identity::hex_encode(&data)),
-            None, None, None).await {
-            tx_hash = vstr(&r, "txHash");
+        if vs(&cfg, "mintMode").unwrap_or("evm".into()) == "icrc" {
+            let _ = icrc_mint(cfg, &winner, mint_amt).await;
+        } else {
+            let to_b: [u8; 20] = identity::hex_decode(&payout)
+                .and_then(|b| b.as_slice().try_into().ok())
+                .unwrap_or([0u8; 20]);
+            let data = evm::encode_mint(&to_b, mint_amt);
+            let adapter = vs(&cfg, "mintAdapter").unwrap_or_default();
+            if let Ok(r) = evm_send(&dest, adapter,
+                &format!("0x{}", identity::hex_encode(&data)),
+                None, None, None).await {
+                tx_hash = vstr(&r, "txHash");
+            }
         }
     }
     retarget_difficulty(closed, &weights, cfg);
@@ -3811,9 +3816,49 @@ async fn prorata_close(closed: u64, weights: &[(String, u128)],
         "burned": burn_amt.to_string()}))
 }
 
+/// ICRC mint leg — the unified-emission rail. `mintMode:"icrc"` routes
+/// accrual payouts to `mintCanister.mintForMarket` (the AKK ledger /
+/// game canister, caller-gated to this market) instead of an EVM
+/// `evm_send` mint. The credit lands on the OWNER's principal account —
+/// no EVM payout binding is required in this mode. `wdc:{who}` is a
+/// per-owner mint nonce so the minter can dedupe `market-mint:{nonce}`
+/// retries without double-issuing.
+async fn icrc_mint(cfg: &Value, who: &str, amount: u128) -> Result<String, String> {
+    let mint_c = vs(cfg, "mintCanister").unwrap_or_default();
+    let target = Principal::from_text(&mint_c)
+        .map_err(|_| "mintCanister unset or not a principal".to_string())?;
+    let nonce = vbig(&meta_get(), &format!("wdc:{who}")) + 1;
+    let payload = json!({"owner": who, "amountWei": amount.to_string(),
+        "epoch": current_epoch().to_string(),
+        "nonce": nonce.to_string()}).to_string();
+    let res: Result<(String,), _> =
+        ic_cdk::call::Call::unbounded_wait(target, "mintForMarket")
+            .with_arg(payload).await.map(|r| r.candid_tuple().unwrap());
+    match res {
+        Ok((body,)) => {
+            let v: Value = serde_json::from_str(&body)
+                .unwrap_or(json!({"raw": body}));
+            if v.get("ok").and_then(|x| x.as_bool()) == Some(true)
+                || v.get("minted").is_some()
+                || v.get("dedup").is_some() {
+                let mut mt = meta_get();
+                mt.as_object_mut().unwrap()
+                    .insert(format!("wdc:{who}"), json!(nonce.to_string()));
+                meta_set(&mt);
+                Ok(body)
+            } else {
+                Err(v.get("error").and_then(|x| x.as_str())
+                    .map(String::from).unwrap_or(body))
+            }
+        }
+        Err(e) => Err(format!("{e:?}")),
+    }
+}
+
 /// Shared withdraw body — one pull-mint per call: owed → bound payout
-/// address via the token minter. `owd:{p}` is the in-flight guard; the
-/// evm_send await can interleave, so a second entry is rejected rather
+/// address via the token minter (evm mode) or → the owner's principal
+/// via mintCanister (icrc mode). `owd:{p}` is the in-flight guard; the
+/// mint await can interleave, so a second entry is rejected rather
 /// than double-minting.
 async fn mining_withdraw_inner(who: &str) -> String {
     if let Err(e) = agent_frozen_reason(who) {
@@ -3832,11 +3877,26 @@ async fn mining_withdraw_inner(who: &str) -> String {
     let cfg = mining_cfg();
     let min_w: u128 = vs(&cfg, "minWithdrawWei")
         .and_then(|s| s.parse().ok()).unwrap_or(1);
+    let icrc = vs(&cfg, "mintMode").unwrap_or("evm".into()) == "icrc";
     let payout = effective_payout(who);
     let out = if owed < min_w {
         jret(json!({"error": "below minWithdrawWei or nothing owed"}))
-    } else if payout.is_empty() {
+    } else if !icrc && payout.is_empty() {
         jret(json!({"error": "no payout bound — setPayoutAddress then wait payoutDelayNs"}))
+    } else if icrc {
+        match icrc_mint(&cfg, who, owed).await {
+            Ok(body) => {
+                let mut mt = meta_get();
+                mt.as_object_mut().unwrap().remove(&format!("ow:{who}"));
+                meta_set(&mt);
+                events_append("withdraw", &json!({"owner": who,
+                    "amount": owed.to_string(), "mode": "icrc"})).await;
+                jret(json!({"minted": owed.to_string(), "mode": "icrc",
+                    "mint": serde_json::from_str::<Value>(&body)
+                        .unwrap_or(json!({"raw": body}))}))
+            }
+            Err(e) => jret(json!({"error": e})),
+        }
     } else {
         let dest = vs(&cfg, "mintChain").unwrap_or("base".into());
         let to_b: [u8; 20] = identity::hex_decode(&payout)

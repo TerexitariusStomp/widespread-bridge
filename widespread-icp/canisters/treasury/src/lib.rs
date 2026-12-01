@@ -239,12 +239,12 @@ async fn sweep(market: String) -> String {
     let mc = Principal::from_text(&market).expect("bad market principal");
     let me = canister_self().to_text();
     let (bal_s,): (String,) = ic_cdk::call::Call::unbounded_wait(mc, "creditOf")
-        .with_arg((me,)).await
+        .with_arg(me).await
         .expect("creditOf failed").candid_tuple().unwrap();
     let bal: u128 = bal_s.trim_matches('"').parse().unwrap_or(0);
     if bal == 0 { return jret(json!({"swept": "0"})); }
     let (res,): (String,) = ic_cdk::call::Call::unbounded_wait(mc, "withdraw")
-        .with_arg((bal.to_string(),)).await
+        .with_arg(bal.to_string()).await
         .expect("withdraw failed").candid_tuple().unwrap();
     jret(json!({"swept": bal.to_string(), "withdrawResult": res}))
 }
@@ -303,7 +303,7 @@ async fn executePayout(policyId: String, ledger: Option<String>, to: String,
         created_at_time: None,
     };
     let res = ic_cdk::call::Call::unbounded_wait(led, "icrc1_transfer")
-        .with_arg((args,)).await;
+        .with_arg(args).await;
     let (status, block) = match res {
         Ok(r) => match r.candid_tuple::<(Result<candid::Nat,
             icrc_ledger_types::icrc1::transfer::TransferError>,)>() {
@@ -402,11 +402,11 @@ async fn fundMarket(market: String, ledger: String, amount: String) -> String {
     };
     let (ares,): (Result<candid::Nat, icrc_ledger_types::icrc2::approve::ApproveError>,) =
         ic_cdk::call::Call::unbounded_wait(led, "icrc2_approve")
-            .with_arg((ap,)).await
+            .with_arg(ap).await
             .expect("approve call failed").candid_tuple().unwrap();
     ares.expect("approve refused");
     let (dres,): (String,) = ic_cdk::call::Call::unbounded_wait(mc, "deposit")
-        .with_arg((amt.to_string(),)).await
+        .with_arg(amt.to_string()).await
         .expect("deposit call failed").candid_tuple().unwrap();
     jret(json!({"market": market, "deposited": amt.to_string(), "result": dres}))
 }
@@ -600,13 +600,13 @@ async fn topUpCycles(icpLedger: String, cmc: String, targetCanister: String,
     };
     let (tres,): (Result<candid::Nat, icrc_ledger_types::icrc1::transfer::TransferError>,) =
         ic_cdk::call::Call::unbounded_wait(led, "icrc1_transfer")
-            .with_arg((args,)).await
+            .with_arg(args).await
             .expect("icp transfer failed").candid_tuple().unwrap();
     let block = tres.expect("icp transfer refused");
     #[derive(candid::CandidType, serde::Deserialize)]
     struct NotifyArgs { block_index: candid::Nat, canister_id: Principal }
     let notify = ic_cdk::call::Call::unbounded_wait(cmc_p, "notify_top_up")
-        .with_arg((NotifyArgs { block_index: block, canister_id: target },))
+        .with_arg(NotifyArgs { block_index: block, canister_id: target })
         .await;
     match notify {
         Ok(r) => jret(json!({"topUp": "ok", "result": fmt_hex(r.into_bytes())})),

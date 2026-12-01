@@ -218,7 +218,7 @@ async fn send(ledger: String, to: String, amount: String, memo: Option<String>) 
     if floor > 0 {
         let acc = icrc_ledger_types::icrc1::account::Account::from(canister_self());
         let res = ic_cdk::call::Call::unbounded_wait(led, "icrc1_balance_of")
-            .with_arg((acc,)).await;
+            .with_arg(acc).await;
         if let Ok(r) = res {
             if let Ok((b,)) = r.candid_tuple::<(candid::Nat,)>() {
                 let cur: u128 = b.0.try_into().unwrap_or(0);
@@ -236,7 +236,7 @@ async fn send(ledger: String, to: String, amount: String, memo: Option<String>) 
         created_at_time: None,
     };
     let res = ic_cdk::call::Call::unbounded_wait(led, "icrc1_transfer")
-        .with_arg((args,)).await;
+        .with_arg(args).await;
     match res {
         Ok(r) => match r.candid_tuple::<(Result<candid::Nat,
             icrc_ledger_types::icrc1::transfer::TransferError>,)>() {
@@ -252,7 +252,7 @@ async fn send(ledger: String, to: String, amount: String, memo: Option<String>) 
 async fn balance(ledger: String) -> String {
     let led = Principal::from_text(&ledger).expect("bad ledger");
     let res = ic_cdk::call::Call::unbounded_wait(led, "icrc1_balance_of")
-        .with_arg((icrc_ledger_types::icrc1::account::Account::from(canister_self()),))
+        .with_arg(icrc_ledger_types::icrc1::account::Account::from(canister_self()))
         .await;
     match res {
         Ok(r) => match r.candid_tuple::<(candid::Nat,)>() {

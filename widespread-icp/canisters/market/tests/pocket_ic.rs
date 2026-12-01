@@ -2124,3 +2124,66 @@ fn hidden_check_failure_blocks_settle() {
     let m = view(&e, "getMarket", encode_one(mid).unwrap());
     assert_eq!(m["status"], json!("open"), "{m}");
 }
+
+// ---- unified emission: mintMode:"icrc" → AKK ledger mintForMarket ----
+
+fn wasm_of(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/../../target/wasm32-unknown-unknown/release/{name}.wasm",
+        env!("CARGO_MANIFEST_DIR"));
+    if !std::path::Path::new(&path).exists() {
+        let st = std::process::Command::new("cargo")
+            .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
+            .status().unwrap();
+        assert!(st.success());
+    }
+    std::fs::read(path).unwrap()
+}
+
+/// The unified AKK engine: accrued ow: pull-mints through the ledger
+/// canister's mintForMarket (caller-gated to the market) instead of an
+/// EVM evm_send — the owner's principal is the credit account, so no
+/// payout-address binding is required in icrc mode.
+#[test]
+fn icrc_mint_mode_mints_via_akk_ledger() {
+    let e = env();
+    let mint = e.pic.create_canister_with_settings(Some(controller()), None);
+    e.pic.add_cycles(mint, 2_000_000_000_000_000);
+    e.pic.install_canister(mint, wasm_of("widespread_testmint"),
+        encode_args(()).unwrap(), Some(controller()));
+    e.pic.update_call(mint, controller(), "setGate",
+        encode_one(e.cid.to_text()).unwrap()).unwrap();
+
+    for p in [payer(), oracle_owner(), user2()] { fund(&e, p, 4 * BOUNTY); }
+    mining_on(&e, json!({"roundRewardWei": "1000000",
+        "epochNs": "86400000000000",
+        "mintMode": "icrc", "mintCanister": mint.to_text()}));
+    let mid = make_market(&e, payer(), Some(1), false);
+    let cid = ship(&e, user2(), &mid, "h1");
+    reg_oracle(&e, oracle_owner(), "pk1");
+    vote(&e, oracle_owner(), &mid, &cid, "pk1");
+    attest(&e, oracle_owner(), &mid, &cid);
+    settle_payer(&e, &mid, &cid);
+    e.pic.advance_time(std::time::Duration::from_secs(86_401));
+    call_json(&e, user2(), "miningCloseEpoch", encode_args(()).unwrap());
+    let owed: u128 = view(&e, "miningOwed",
+        encode_args((Some(user2().to_text()),)).unwrap())["owed"]
+        .as_str().unwrap().parse().unwrap();
+    assert!(owed > 0, "epoch accrual must precede the pull-mint");
+    let r = call_json(&e, user2(), "miningWithdraw", encode_args(()).unwrap());
+    assert_eq!(r["mode"], json!("icrc"), "{r}");
+    assert_eq!(r["minted"].as_str().unwrap(), owed.to_string(), "{r}");
+    // the ledger mock saw exactly one mint, for the owner's principal
+    let bytes = e.pic.query_call(mint, Principal::anonymous(), "mintLog",
+        encode_args(()).unwrap()).unwrap();
+    let log: Vec<String> = decode_one(&bytes).unwrap();
+    assert_eq!(log.len(), 1, "{log:?}");
+    let payload: Value = serde_json::from_str(&log[0]).unwrap();
+    assert_eq!(payload["owner"], json!(user2().to_text()));
+    assert_eq!(payload["amountWei"], json!(owed.to_string()));
+    assert!(payload["nonce"].as_str().is_some(), "{payload}");
+    let after: u128 = view(&e, "miningOwed",
+        encode_args((Some(user2().to_text()),)).unwrap())["owed"]
+        .as_str().unwrap().parse().unwrap();
+    assert_eq!(after, 0, "owed clears after a successful mint");
+}

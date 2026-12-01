@@ -3239,6 +3239,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "widespread-testmint"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "ic-cdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "widespread-treasury"
 version = "0.1.0"
 dependencies = [

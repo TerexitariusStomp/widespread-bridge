@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["canisters/market", "canisters/treasury", "canisters/events", "canisters/governance", "canisters/entity"]
+members = ["canisters/market", "canisters/treasury", "canisters/events", "canisters/governance", "canisters/entity", "canisters/testmint"]
 
 [workspace.dependencies]
 ic-cdk = "0.18"
