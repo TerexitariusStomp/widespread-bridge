@@ -1,7 +1,8 @@
-// science.ts — the finding → mechanism → ship-state surface behind
+// science.ts — CANONICAL finding → mechanism → ship-state table behind
 // /api/science. Every mechanism the verifier encodes carries its source;
-// `shipped` marks code-present vs. dev-protocol rows. Keep in lockstep
-// with SCIENCE.md — the route is generated from this table, not scraped.
+// `shipped` marks code-present vs. dev-protocol rows. SCIENCE.md is
+// GENERATED from this table by scripts/sync-surfaces.mjs — never edit it
+// by hand (`npm run sync`; drift fails sync:check in CI).
 
 export interface ScienceRow {
   id: string;
@@ -25,7 +26,7 @@ export const SCIENCE_ROWS: ScienceRow[] = [
   { id: "timeout-release", finding: "Payers can hold work hostage", mechanism: "timeout auto-release", where: "escrow contract", source: "protocol design", shipped: true },
   { id: "format-normalize", finding: "Style/format bias is the dominant judge bias (0.76-0.92 vs position <=0.04)", mechanism: "format-normalize strips prose-style features alongside blindInput", where: "src/judge/formatNormalize", source: "arXiv 2604.23178", shipped: true },
   { id: "fpfn-weighted", finding: "Capability-dependent leniency; label-free FP/FN-weighted voting tracks oracle within 0.5pp", mechanism: "panel votes weighted by online error rates, not just jcal rolling accuracy", where: "src/judge/panelVoteWeighted + recordVoteOutcome", source: "arXiv 2609.12002", shipped: true },
-  { id: "kappa-gate", finding: "Exact-match overstates judge reliability; headline = Cohen's kappa", mechanism: "adjudicator-change gate: kappa + AB/BA position-swap + >=3 replications", where: "dev-time protocol", source: "arXiv 2606.19544 MVVP", shipped: false },
+  { id: "kappa-gate", finding: "Exact-match overstates judge reliability; headline = Cohen's κ; test–retest >0.95 can coexist with position bias >0.10", mechanism: "adjudicator-change gate: report κ + AB/BA position-swap + ≥3 replications", where: "dev-time protocol", source: "arXiv 2606.19544 MVVP (withdrawn 2026-11; κ-reporting remains standard psychometrics)", shipped: false },
   { id: "cyclic-seat", finding: "Round-robin judge assignment cancels additive judge offsets at single-judge cost", mechanism: "claim-hash-seeded seat-to-model rotation in adjudicatePanel", where: "src/judge/cyclicSeat", source: "CyclicJudge, EMNLP 2026", shipped: true },
   { id: "multicalibration", finding: "Multicalibration bounds all bias groups incl. unknown; self-preference quantified across 20 LLMs", mechanism: "(model x score-decile) buckets shrink reported strength toward realized rates", where: "src/judge/multicalibratedScore", source: "CaLLM arXiv 2610.18108; 2604.22891", shipped: true },
   { id: "fai-7dim", finding: "Flourishing is multi-dimensional; geometric-mean over objective/subjective/tangential outperforms sums", mechanism: "flourishing_dims declarations + min-subdim bonus — never a compensating sum", where: "src/types.ts FLOURISHING_DIMS, src/outcome.ts effectiveBonusBps", source: "Gloo FAI arXiv 2507.07787", shipped: true },

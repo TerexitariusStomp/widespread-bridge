@@ -55,3 +55,9 @@ libraries, so only license notices are required). No GPL/AGPL anywhere.
 | Kleros IArbitrable interface | kleros/kleros | MIT |
 | NEAR Intents / 1Click API | api clients | n/a |
 | IPFS Kubo RPC + Pinning Service API | protocol | n/a |
+## widespread-icp/contrib (authored-for-upstream artifacts)
+
+Reference artifacts this project authored for external repos — see
+`widespread-icp/contrib/README.md` for the per-file table. All MIT
+(project-authored); not compiled into the canisters. Upstream deps they
+target: `@openzeppelin/contracts` (MIT), defi-wonderland `xERC20` (MIT).
