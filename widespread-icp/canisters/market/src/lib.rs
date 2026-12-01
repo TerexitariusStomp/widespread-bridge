@@ -3402,36 +3402,24 @@ fn miningBurns(epoch: Option<u64>) -> String {
 /// (Transfer to 0x0 / dead). Points = raw amount × per-token rateBps
 /// (config `burnRates`) — the $-normalization is a governance-set rate,
 /// not a trusted oracle.
-#[update]
-async fn mineBurn(chainId: String, txHash: String, token: String,
-    burner: String) -> String {
-    assert_not_anon();
-    let cfg = mining_cfg();
-    assert!(cfg.get("enabled").and_then(|x| x.as_bool()) == Some(true),
-        "mining not enabled");
-    let allowed: Vec<String> = cfg.get("burnChains")
-        .and_then(|x| serde_json::from_value(x.clone()).ok())
-        .unwrap_or_default();
-    assert!(allowed.contains(&chainId), "chain not burn-eligible");
-    let rates = cfg.get("burnRates").and_then(|x| x.as_object())
-        .cloned().unwrap_or_default();
-    let rate: u128 = vbig(&json!({"r": rates.get(&token).cloned()
-        .unwrap_or(json!("0"))}), "r");
-    assert!(rate > 0, "token not burn-allow-listed");
-
-    let seen = format!("seen:mb:{chainId}:{txHash}");
-    assert!(meta_get().get(&seen).is_none(), "burn already filed");
+/// Confirm a burn-shaped Transfer of `token` on `chainId` across ≥2 RPC
+/// sources: every confirming source must report the same
+/// (amount, blockNumber), the log's EMITTER must be the allowlisted
+/// token contract (previously unchecked — a look-alike Transfer event
+/// from any contract could satisfy the topics match), and the burn
+/// block must have the chain's configured finality depth. Shared by
+/// mineBurn (credit) and verifyBurnFor (read-only verification).
+async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
+    token: &str) -> Result<(u128, u64), String> {
     // `burner` must be a FULL EVM address — a prefix/empty value makes the
     // `ends_with` match below a wildcard that files ANY burn tx for the
     // caller's credit (and `seen:` then blocks the real burner forever).
     let b = burner.trim_start_matches("0x");
-    assert!(b.len() == 40 && identity::hex_decode(b).is_some(),
-        "burner must be a full EVM address");
-    // Residual race: credit goes to the filer's principal, so a fast
-    // observer can still front-file a stranger's burn. Full attribution
-    // needs burner->principal binding or a signed EIP-191 proof — tracked
-    // for the identity-binding work.
-    let ch = get_chain(&chainId).expect("chain not registered");
+    if !(b.len() == 40 && identity::hex_decode(b).is_some()) {
+        return Err("burner must be a full EVM address".into());
+    }
+    let tok = token.trim_start_matches("0x").to_lowercase();
+    let ch = get_chain(chainId).ok_or("chain not registered")?;
     let rpcs: Vec<String> = ch.get("rpcSources")
         .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
     let dead = ["0000000000000000000000000000000000000000",
@@ -3442,14 +3430,17 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
     // while the other only confirmed existence.
     let mut observations: Vec<(u128, u64)> = Vec::new();
     for url in rpcs.iter().take(2) {
-        let Some(rcpt) = evm::receipt(url, &txHash).await else { continue };
+        let Some(rcpt) = evm::receipt(url, txHash).await else { continue };
         if rcpt.get("status").and_then(|s| s.as_str()) != Some("0x1") { continue; }
-        // Transfer(from=burner, to=0x0|dead, amount) — canonical burn
+        // Transfer(from=burner, to=0x0|dead, amount) emitted BY `token`
         let transfer_sig = format!("0x{}", identity::hex_encode(
             &identity::keccak256(b"Transfer(address,address,uint256)")));
         let mut src_amount: u128 = 0; let mut src_bnum: u64 = 0;
         if let Some(logs) = rcpt.get("logs").and_then(|x| x.as_array()) {
             for l in logs {
+                let emitter = l.get("address").and_then(|x| x.as_str())
+                    .unwrap_or("").trim_start_matches("0x").to_lowercase();
+                if emitter != tok { continue; }
                 let topics: Vec<String> = l.get("topics")
                     .and_then(|t| serde_json::from_value(t.clone()).ok())
                     .unwrap_or_default();
@@ -3470,12 +3461,13 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
         }
         if src_amount > 0 { observations.push((src_amount, src_bnum)); }
     }
-    assert!(observations.len() >= 2,
-        "burn not confirmed by >=2 independent sources");
-    assert!(observations.iter().all(|o| *o == observations[0]),
-        "burn amount/block disagreement across sources");
-    let amount = observations[0].0;
-    let bnum = observations[0].1;
+    if observations.len() < 2 {
+        return Err("burn not confirmed by >=2 independent sources".into());
+    }
+    if !observations.iter().all(|o| *o == observations[0]) {
+        return Err("burn amount/block disagreement across sources".into());
+    }
+    let (amount, bnum) = observations[0];
     // finality depth on source chain
     let confs: u64 = ch.get("confirmations").and_then(|x| x.as_u64()).unwrap_or(12);
     if let Some(latest) = evalauto::post_json(&rpcs[0],
@@ -3483,8 +3475,57 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
         .and_then(|r| r.get("result").cloned())
         .and_then(|v| v.as_str().map(|s| s.to_string()))
         .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()) {
-        assert!(latest >= bnum + confs, "burn lacks finality depth");
+        if latest < bnum + confs {
+            return Err("burn lacks finality depth".into());
+        }
     }
+    Ok((amount, bnum))
+}
+
+/// Read-only burn verification for the AK claim lane: the same ≥2-source
+/// agreement + emitter check + finality mineBurn enforces, but verifies
+/// WITHOUT crediting. AK's Motoko backend can inter-canister-call this
+/// instead of trusting a single raw-RPC receipt. Unauthenticated reads
+/// are fine — the result is public chain data; no anon guard needed.
+/// JSON: {confirmed:true, amount, blockNumber, token} | {confirmed:false, error}.
+#[update]
+async fn verifyBurnFor(chainId: String, txHash: String, token: String,
+    burner: String) -> String {
+    match confirm_burn(&chainId, &txHash, &burner, &token).await {
+        Ok((amount, bnum)) => jret(json!({"confirmed": true,
+            "amount": amount.to_string(), "blockNumber": bnum.to_string(),
+            "token": token})),
+        Err(e) => jret(json!({"confirmed": false, "error": e})),
+    }
+}
+
+#[update]
+async fn mineBurn(chainId: String, txHash: String, token: String,
+    burner: String) -> String {
+    assert_not_anon();
+    let cfg = mining_cfg();
+    assert!(cfg.get("enabled").and_then(|x| x.as_bool()) == Some(true),
+        "mining not enabled");
+    let allowed: Vec<String> = cfg.get("burnChains")
+        .and_then(|x| serde_json::from_value(x.clone()).ok())
+        .unwrap_or_default();
+    assert!(allowed.contains(&chainId), "chain not burn-eligible");
+    let rates = cfg.get("burnRates").and_then(|x| x.as_object())
+        .cloned().unwrap_or_default();
+    let rate: u128 = vbig(&json!({"r": rates.get(&token).cloned()
+        .unwrap_or(json!("0"))}), "r");
+    assert!(rate > 0, "token not burn-allow-listed");
+
+    let seen = format!("seen:mb:{chainId}:{txHash}");
+    assert!(meta_get().get(&seen).is_none(), "burn already filed");
+    // Residual race: credit goes to the filer's principal, so a fast
+    // observer can still front-file a stranger's burn. Full attribution
+    // needs burner->principal binding or a signed EIP-191 proof — tracked
+    // for the identity-binding work.
+    let (amount, bnum) = match confirm_burn(&chainId, &txHash, &burner, &token).await {
+        Ok(v) => v,
+        Err(e) => panic!("{e}"),
+    };
 
     let ep = current_epoch();
     let pts = amount * rate / 10_000;
