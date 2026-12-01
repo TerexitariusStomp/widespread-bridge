@@ -3402,6 +3402,125 @@ fn miningBurns(epoch: Option<u64>) -> String {
 /// (Transfer to 0x0 / dead). Points = raw amount × per-token rateBps
 /// (config `burnRates`) — the $-normalization is a governance-set rate,
 /// not a trusted oracle.
+/// Confirm a burn-shaped Transfer of `token` on `chainId` across ≥2 RPC
+/// sources: every confirming source must report the same
+/// (amount, blockNumber), the log's EMITTER must be the allowlisted
+/// token contract (previously unchecked — a look-alike Transfer event
+/// from any contract could satisfy the topics match), and the burn
+/// block must have the chain's configured finality depth. Shared by
+/// mineBurn (credit) and verifyBurnFor (read-only verification).
+async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
+    token: &str) -> Result<(u128, u64, String), String> {
+    // `burner` must be a FULL EVM address — a prefix value makes the
+    // `ends_with` match below a wildcard that files ANY burn tx for the
+    // caller's credit (and `seen:` then blocks the real burner forever).
+    // Empty "" is the one allowed wildcard — the read-only verifyBurnFor
+    // path uses it to mean "any burner, report the observed owner"; it
+    // stays rejected on the credit path (mineBurn asserts non-empty).
+    let b = burner.trim_start_matches("0x");
+    if !(b.is_empty() || (b.len() == 40 && identity::hex_decode(b).is_some())) {
+        return Err("burner must be a full EVM address".into());
+    }
+    let tok = token.trim_start_matches("0x").to_lowercase();
+    let ch = get_chain(chainId).ok_or("chain not registered")?;
+    let rpcs: Vec<String> = ch.get("rpcSources")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    let dead = ["0000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000dead"];
+    // Each confirming source contributes an (amount, blockNumber) pair;
+    // ALL pairs must agree — previously `amount` was whatever the last
+    // source reported, so one bad RPC could inflate the credited burn
+    // while the other only confirmed existence.
+    let mut observations: Vec<(u128, u64)> = Vec::new();
+    let mut src_owners: Vec<String> = Vec::new();
+    for url in rpcs.iter().take(2) {
+        let Some(rcpt) = evm::receipt(url, txHash).await else { continue };
+        if rcpt.get("status").and_then(|s| s.as_str()) != Some("0x1") { continue; }
+        // Transfer(from=burner, to=0x0|dead, amount) emitted BY `token`
+        let transfer_sig = format!("0x{}", identity::hex_encode(
+            &identity::keccak256(b"Transfer(address,address,uint256)")));
+        let mut src_amount: u128 = 0; let mut src_bnum: u64 = 0;
+        let mut src_from = String::new();
+        if let Some(logs) = rcpt.get("logs").and_then(|x| x.as_array()) {
+            for l in logs {
+                let emitter = l.get("address").and_then(|x| x.as_str())
+                    .unwrap_or("").trim_start_matches("0x").to_lowercase();
+                if emitter != tok { continue; }
+                let topics: Vec<String> = l.get("topics")
+                    .and_then(|t| serde_json::from_value(t.clone()).ok())
+                    .unwrap_or_default();
+                if topics.len() < 3 || topics[0] != transfer_sig { continue; }
+                let from = topics[1].trim_start_matches("0x");
+                let to = topics[2].trim_start_matches("0x");
+                if !to.ends_with(dead[0]) && !to.ends_with(dead[1]) { continue; }
+                if !from.to_lowercase().ends_with(&b.to_lowercase()[..]) { continue; }
+                if let Some(d) = l.get("data").and_then(|x| x.as_str()) {
+                    src_amount = u128::from_str_radix(
+                        d.trim_start_matches("0x"), 16).unwrap_or(0);
+                }
+                // Report the 40-char ADDRESS (last 40 of the 64-char topic),
+                // not the padded topic — callers bind it to a wallet.
+                if src_from.is_empty() && from.len() >= 40 {
+                    src_from = from[from.len() - 40..].to_lowercase();
+                }
+                src_bnum = l.get("blockNumber").and_then(|x| x.as_str())
+                    .and_then(|h| u64::from_str_radix(
+                        h.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
+                break; // first burn-shaped match — not last (no overwrite)
+            }
+        }
+        if src_amount > 0 { observations.push((src_amount, src_bnum)); }
+        if src_amount > 0 && src_from.is_empty() == false {
+            src_owners.push(src_from);
+        }
+    }
+    if observations.len() < 2 {
+        return Err("burn not confirmed by >=2 independent sources".into());
+    }
+    if !observations.iter().all(|o| *o == observations[0]) {
+        return Err("burn amount/block disagreement across sources".into());
+    }
+    let (amount, bnum) = observations[0];
+    // Observed owner: only reported when every confirming source saw
+    // the same Transfer sender — disagreement stays empty (caller
+    // treats it as unverifiable ownership, never a wrong attribution).
+    let owner = if src_owners.len() == observations.len()
+        && src_owners.iter().all(|o| *o == src_owners[0]) {
+        src_owners[0].clone()
+    } else {
+        String::new()
+    };
+    // finality depth on source chain
+    let confs: u64 = ch.get("confirmations").and_then(|x| x.as_u64()).unwrap_or(12);
+    if let Some(latest) = evalauto::post_json(&rpcs[0],
+        evm::rpc_body("eth_blockNumber", json!([]))).await.ok()
+        .and_then(|r| r.get("result").cloned())
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()) {
+        if latest < bnum + confs {
+            return Err("burn lacks finality depth".into());
+        }
+    }
+    Ok((amount, bnum, owner))
+}
+
+/// Read-only burn verification for the AK claim lane: the same ≥2-source
+/// agreement + emitter check + finality mineBurn enforces, but verifies
+/// WITHOUT crediting. AK's Motoko backend can inter-canister-call this
+/// instead of trusting a single raw-RPC receipt. Unauthenticated reads
+/// are fine — the result is public chain data; no anon guard needed.
+/// JSON: {confirmed:true, amount, blockNumber, token} | {confirmed:false, error}.
+#[update]
+async fn verifyBurnFor(chainId: String, txHash: String, token: String,
+    burner: String) -> String {
+    match confirm_burn(&chainId, &txHash, &burner, &token).await {
+        Ok((amount, bnum, owner)) => jret(json!({"confirmed": true,
+            "amount": amount.to_string(), "blockNumber": bnum.to_string(),
+            "token": token, "burner": owner})),
+        Err(e) => jret(json!({"confirmed": false, "error": e})),
+    }
+}
+
 #[update]
 async fn mineBurn(chainId: String, txHash: String, token: String,
     burner: String) -> String {
@@ -3421,70 +3540,16 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
 
     let seen = format!("seen:mb:{chainId}:{txHash}");
     assert!(meta_get().get(&seen).is_none(), "burn already filed");
-    // `burner` must be a FULL EVM address — a prefix/empty value makes the
-    // `ends_with` match below a wildcard that files ANY burn tx for the
-    // caller's credit (and `seen:` then blocks the real burner forever).
-    let b = burner.trim_start_matches("0x");
-    assert!(b.len() == 40 && identity::hex_decode(b).is_some(),
-        "burner must be a full EVM address");
     // Residual race: credit goes to the filer's principal, so a fast
     // observer can still front-file a stranger's burn. Full attribution
     // needs burner->principal binding or a signed EIP-191 proof — tracked
     // for the identity-binding work.
-    let ch = get_chain(&chainId).expect("chain not registered");
-    let rpcs: Vec<String> = ch.get("rpcSources")
-        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
-    let dead = ["0000000000000000000000000000000000000000",
-        "000000000000000000000000000000000000dead"];
-    // Each confirming source contributes an (amount, blockNumber) pair;
-    // ALL pairs must agree — previously `amount` was whatever the last
-    // source reported, so one bad RPC could inflate the credited burn
-    // while the other only confirmed existence.
-    let mut observations: Vec<(u128, u64)> = Vec::new();
-    for url in rpcs.iter().take(2) {
-        let Some(rcpt) = evm::receipt(url, &txHash).await else { continue };
-        if rcpt.get("status").and_then(|s| s.as_str()) != Some("0x1") { continue; }
-        // Transfer(from=burner, to=0x0|dead, amount) — canonical burn
-        let transfer_sig = format!("0x{}", identity::hex_encode(
-            &identity::keccak256(b"Transfer(address,address,uint256)")));
-        let mut src_amount: u128 = 0; let mut src_bnum: u64 = 0;
-        if let Some(logs) = rcpt.get("logs").and_then(|x| x.as_array()) {
-            for l in logs {
-                let topics: Vec<String> = l.get("topics")
-                    .and_then(|t| serde_json::from_value(t.clone()).ok())
-                    .unwrap_or_default();
-                if topics.len() < 3 || topics[0] != transfer_sig { continue; }
-                let from = topics[1].trim_start_matches("0x");
-                let to = topics[2].trim_start_matches("0x");
-                if !to.ends_with(dead[0]) && !to.ends_with(dead[1]) { continue; }
-                if !from.to_lowercase().ends_with(&b.to_lowercase()[..]) { continue; }
-                if let Some(d) = l.get("data").and_then(|x| x.as_str()) {
-                    src_amount = u128::from_str_radix(
-                        d.trim_start_matches("0x"), 16).unwrap_or(0);
-                }
-                src_bnum = l.get("blockNumber").and_then(|x| x.as_str())
-                    .and_then(|h| u64::from_str_radix(
-                        h.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
-                break; // first burn-shaped match — not last (no overwrite)
-            }
-        }
-        if src_amount > 0 { observations.push((src_amount, src_bnum)); }
-    }
-    assert!(observations.len() >= 2,
-        "burn not confirmed by >=2 independent sources");
-    assert!(observations.iter().all(|o| *o == observations[0]),
-        "burn amount/block disagreement across sources");
-    let amount = observations[0].0;
-    let bnum = observations[0].1;
-    // finality depth on source chain
-    let confs: u64 = ch.get("confirmations").and_then(|x| x.as_u64()).unwrap_or(12);
-    if let Some(latest) = evalauto::post_json(&rpcs[0],
-        evm::rpc_body("eth_blockNumber", json!([]))).await.ok()
-        .and_then(|r| r.get("result").cloned())
-        .and_then(|v| v.as_str().map(|s| s.to_string()))
-        .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()) {
-        assert!(latest >= bnum + confs, "burn lacks finality depth");
-    }
+    assert!(!burner.trim_start_matches("0x").is_empty(),
+        "burner required on the credit path — wildcard is verify-only");
+    let (amount, _bnum, _owner) = match confirm_burn(&chainId, &txHash, &burner, &token).await {
+        Ok(v) => v,
+        Err(e) => panic!("{e}"),
+    };
 
     let ep = current_epoch();
     let pts = amount * rate / 10_000;
@@ -7187,15 +7252,20 @@ fn put_chain(cid: &str, v: &Value) {
 
 fn seed_chains() {
     // (chainId, family, evmChainId or "", scheme, addressEncoding, nativeToken, rpc)
-    let seeds: [(&str, &str, &str, &str, &str, &str, &str); 19] = [
+    let seeds: [(&str, &str, &str, &str, &str, &str, &str); 20] = [
         ("bitcoin",    "btc",     "",      "ecdsa",           "bech32",  "BTC", ""),
-        ("ethereum",   "evm",     "1",     "ecdsa",           "evm-hex", "ETH", "https://eth.llamarpc.com,https://ethereum.publicnode.com"),
-        ("base",       "evm",     "8453",  "ecdsa",           "evm-hex", "ETH", "https://mainnet.base.org,https://base.llamarpc.com"),
-        ("arbitrum",   "evm",     "42161", "ecdsa",           "evm-hex", "ETH", "https://arb1.arbitrum.io/rpc"),
-        ("optimism",   "evm",     "10",    "ecdsa",           "evm-hex", "ETH", "https://mainnet.optimism.io"),
-        ("polygon",    "evm",     "137",   "ecdsa",           "evm-hex", "POL", "https://polygon-rpc.com"),
-        ("bsc",        "evm",     "56",    "ecdsa",           "evm-hex", "BNB", "https://bsc-dataseed.binance.org"),
-        ("avalanche",  "evm",     "43114", "ecdsa",           "evm-hex", "AVAX", "https://api.avax.network/ext/bc/C/rpc"),
+        // Every EVM seed carries >=2 rpcSources — confirm_burn requires
+        // 2-source agreement, so a single-endpoint chain could never
+        // confirm a burn (verified live 2026-12: llamarpc endpoints and
+        // polygon-rpc.com were dead, replaced).
+        ("ethereum",   "evm",     "1",     "ecdsa",           "evm-hex", "ETH", "https://eth.drpc.org,https://ethereum.publicnode.com"),
+        ("base",       "evm",     "8453",  "ecdsa",           "evm-hex", "ETH", "https://mainnet.base.org,https://base.publicnode.com,https://base.drpc.org"),
+        ("arbitrum",   "evm",     "42161", "ecdsa",           "evm-hex", "ETH", "https://arb1.arbitrum.io/rpc,https://arbitrum-one.publicnode.com"),
+        ("optimism",   "evm",     "10",    "ecdsa",           "evm-hex", "ETH", "https://mainnet.optimism.io,https://optimism.publicnode.com"),
+        ("polygon",    "evm",     "137",   "ecdsa",           "evm-hex", "POL", "https://polygon.drpc.org,https://polygon-bor-rpc.publicnode.com"),
+        ("bsc",        "evm",     "56",    "ecdsa",           "evm-hex", "BNB", "https://bsc-dataseed.binance.org,https://bsc.drpc.org"),
+        ("avalanche",  "evm",     "43114", "ecdsa",           "evm-hex", "AVAX", "https://api.avax.network/ext/bc/C/rpc,https://avalanche.drpc.org"),
+        ("celo",       "evm",     "42220", "ecdsa",           "evm-hex", "CELO", "https://forno.celo.org,https://celo.drpc.org"),
         ("robinhood",  "evm",     "4663",  "ecdsa",           "evm-hex", "USDG", ""),
         ("tron",       "tron",    "",      "ecdsa",           "base58check","TRX", ""),
         ("litecoin",   "btc",     "",      "ecdsa",           "bech32",  "LTC", ""),

@@ -289,12 +289,6 @@ service : (opt text, opt text, opt text) -> {
   // Canary-deposit attestation: ops proved the detection path end-to-end
   // (send value → canister detects → credits). Controller records it.
   markChainCanary : (text) -> (bool);
-  // Register a mining burn — an allow-listed RegNet-token burn on its
-  // native chain. Same verification posture as bridgeOut: >=2
-  // independent RPC receipts + status + a canonical ERC-20 burn signal
-  // (Transfer to 0x0 / dead). Points = raw amount × per-token rateBps
-  // (config `burnRates`) — the $-normalization is a governance-set rate,
-  // not a trusted oracle.
   mineBurn : (text, text, text, text) -> (text);
   // Self-discovery surface for thin clients — the lanes a principal can
   // mine through right now. Phone-scale mining is discovery, not compute.
@@ -550,6 +544,13 @@ service : (opt text, opt text, opt text) -> {
   // Children keep their own books; only the parent's residual moves.
   sweepParent : (text) -> (text);
   tickHealth : (text) -> (text);
+  // Read-only burn verification for the AK claim lane: the same ≥2-source
+  // agreement + emitter check + finality mineBurn enforces, but verifies
+  // WITHOUT crediting. AK's Motoko backend can inter-canister-call this
+  // instead of trusting a single raw-RPC receipt. Unauthenticated reads
+  // are fine — the result is public chain data; no anon guard needed.
+  // JSON: {confirmed:true, amount, blockNumber, token} | {confirmed:false, error}.
+  verifyBurnFor : (text, text, text, text) -> (text);
   webhook : (text, text, opt text, opt text) -> (text);
   withdraw : (text) -> (text);
   withdrawClaim : (text, text) -> (bool);
