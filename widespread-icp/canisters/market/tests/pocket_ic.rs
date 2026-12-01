@@ -2132,8 +2132,10 @@ fn wasm_of(name: &str) -> Vec<u8> {
         "{}/../../target/wasm32-unknown-unknown/release/{name}.wasm",
         env!("CARGO_MANIFEST_DIR"));
     if !std::path::Path::new(&path).exists() {
+        let pkg = name.replace('_', "-");
         let st = std::process::Command::new("cargo")
-            .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
+            .args(["build", "--release", "--target", "wasm32-unknown-unknown",
+                   "-p", &pkg])
             .status().unwrap();
         assert!(st.success());
     }
