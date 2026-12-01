@@ -161,6 +161,44 @@ pub fn impact_legs(leg_id: &str, receipt: &Value) -> Value {
     json!({ leg_id: leg(found, json!({"receipt": receipt})) })
 }
 
+/// human-flourishing — pure legs from the subject spec. The metric leg
+/// is appended by evalAuto after the outcall; these are the legs that
+/// need no fetch: dims ⊆ declared, baseline present, DID independence.
+/// All-life: non-human dims (sentient/ecological/biodiversity/habitat)
+/// declare and weigh identically — never compensable by human dims.
+pub fn flourishing_legs(subject: &Value) -> Value {
+    let declared: Vec<String> = subject.get("declaredDims")
+        .and_then(|d| d.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let claimed: Vec<String> = subject.get("flourishingDims")
+        .and_then(|d| d.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let undeclared: Vec<&String> = claimed.iter()
+        .filter(|d| !declared.contains(d)).collect();
+
+    let base_ok = subject.get("baseline").map(|b| {
+        b.as_f64().is_some() || b.as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
+    }).unwrap_or(false);
+
+    let claimant = subject.get("claimant").and_then(|c| c.as_str()).unwrap_or("");
+    let attester = subject.get("attesterDid").and_then(|a| a.as_str()).unwrap_or("");
+    let independent = !attester.is_empty() && attester != claimant;
+
+    json!({
+        "flourishing_dims_declared": leg(
+            !claimed.is_empty() && undeclared.is_empty(),
+            json!({"claimed": claimed, "declared": declared,
+                "undeclared": undeclared})),
+        "counterfactual_baseline": leg(base_ok,
+            json!({"baseline": subject.get("baseline")})),
+        "did_independence": leg(independent,
+            json!({"claimant": claimant, "attesterDid": attester,
+                "note": "the paid party never attests itself"})),
+    })
+}
+
 pub async fn post_json(url: &str, body: Value) -> Result<Value, String> {
     let args = HttpRequestArgs {
         url: url.to_string(),

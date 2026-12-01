@@ -3,8 +3,10 @@
 // on ANY surface — forge issue, tweet, nostr note, blog post. Scanners
 // or the manual bind link it to the market. Domain picks the verifier.
 
-import type { Env, Bounty, FeedRecord, CapacityTag, CapacityDim } from "./types";
+import type { Env, Bounty, FeedRecord, CapacityTag, CapacityDim, FlourishingDim, EvidenceKind } from "./types";
+import { FLOURISHING_DIMS, HUMAN_FLOURISHING_DIMS } from "./types";
 import { resolveHandle } from "./identity";
+import { z } from "zod/v4";
 
 const tag = "widespread";
 
@@ -82,12 +84,32 @@ export interface DeclareArgs {
   dims?: string;
 }
 
-const CAPACITY_DIMS = new Set(["C_e", "C_h", "C_k", "C_inst", "C_m"]);
+const CAPACITY_DIMS = new Set(["C_e", "C_h", "C_k", "C_inst", "C_m", "C_c"]);
+
+// zod schemas for the flourishing-layer fields — declared shape, not
+// hand-rolled checks (plan: type declarations carry the validation).
+const flourishingDimSchema = z.enum(FLOURISHING_DIMS as [FlourishingDim, ...FlourishingDim[]]);
+const evidenceKindSchema = z.enum(["trace", "metric", "attestation", "survey", "model_estimate"]) satisfies z.ZodType<EvidenceKind>;
+const capacityExtraSchema = z.object({
+  flourishing: z.array(flourishingDimSchema).max(16).optional(),
+  framework: z.string().trim().min(1).max(64).optional(),
+  evidence_plan: z.object({
+    measure_ref: z.url({ protocol: /^https$/ }).optional(),
+    evidence_kind: evidenceKindSchema.optional(),
+  }).passthrough().optional(),
+}).passthrough();
+
+/** Non-human flourishing dims are ECOLOGICAL capital — a biodiversity
+ *  project never needs a human tag, and human instruments are just one
+ *  measure family (more for all life). */
+const NONHUMAN_FLOURISHING = new Set<FlourishingDim>(
+  (FLOURISHING_DIMS as readonly FlourishingDim[])
+    .filter((d) => !(HUMAN_FLOURISHING_DIMS as readonly FlourishingDim[]).includes(d)));
 
 /** Normalize declared capacity — REQUIRED. Every market declares which
  *  life-capacity dimension it serves and how the outcome is verified.
  *  Returns {cap} or {error}. */
-function normalizeCapacity(a: DeclareArgs): { cap?: CapacityTag; error?: string } {
+function normalizeCapacity(a: DeclareArgs): { cap?: CapacityTag; warns?: string[]; error?: string } {
   const dims = new Set<CapacityDim>();
   for (const d of a.capacity?.dims ?? []) if (CAPACITY_DIMS.has(d)) dims.add(d);
   if (a.dims) for (const d of a.dims.split(",")) {
@@ -95,26 +117,58 @@ function normalizeCapacity(a: DeclareArgs): { cap?: CapacityTag; error?: string 
     if (CAPACITY_DIMS.has(t)) dims.add(t);
   }
   if (!dims.size) {
-    return { error: "capacity required — declare dims (C_e|C_h|C_k|C_inst|C_m) via capacity.dims or dims:\"C_k,C_h\"" };
+    return { error: "capacity required — declare dims (C_e|C_h|C_k|C_inst|C_m|C_c) via capacity.dims or dims:\"C_k,C_h\"" };
   }
   const plan = a.capacity?.evidence_plan;
   if (!plan?.measure?.trim() || plan.horizon_days == null) {
     return { error: "capacity.evidence_plan required — {measure, horizon_days} minimum; attester defaults to watcher/protocol" };
   }
+  const extra = capacityExtraSchema.safeParse(a.capacity ?? {});
+  if (!extra.success) {
+    return { error: `capacity fields invalid: ${extra.error.issues[0]?.message ?? "see schema"}` };
+  }
+  const flourishing = extra.data.flourishing ?? [];
+  const warns: string[] = [];
+  if (flourishing.length) {
+    // All-life consistency: human dims need human capital, non-human
+    // dims need ecological capital — no flourishing objective floats
+    // free of a declared capacity it lands on.
+    if (flourishing.some((d) => (HUMAN_FLOURISHING_DIMS as readonly FlourishingDim[]).includes(d)) && !dims.has("C_h")) {
+      return { error: "human flourishing dims require C_h in capacity.dims — flourishing objectives must land on a declared capital" };
+    }
+    if (flourishing.some((d) => NONHUMAN_FLOURISHING.has(d)) && !dims.has("C_e")) {
+      return { error: "non-human flourishing dims (sentient_welfare|ecological_integrity|biodiversity|habitat) require C_e in capacity.dims — all life is ecological capital" };
+    }
+    // Counterfactual anchor: a declared flourishing objective without a
+    // baseline is unverifiable at horizon — the delta needs a from.
+    if (!plan.baseline?.trim()) {
+      return { error: "flourishing objectives require evidence_plan.baseline — deltas are measured against a declared counterfactual" };
+    }
+    if (!plan.measure_ref?.trim()) {
+      warns.push("flourishing declared without evidence_plan.measure_ref — outcome falls back to attester evidence, machine re-verification skipped");
+    }
+  }
+  if (extra.data.evidence_plan?.evidence_kind === "survey") {
+    warns.push("evidence_kind=survey is human_report — downweighted at outcome, never sufficient alone (survey ≠ trace)");
+  }
   const cap: CapacityTag = {
     dims: [...dims],
     ...(a.capacity?.subsystem ? { subsystem: a.capacity.subsystem } : {}),
     ...(a.capacity?.floor_attestation ? { floor_attestation: a.capacity.floor_attestation } : {}),
+    ...(flourishing.length ? { flourishing } : {}),
+    ...(extra.data.framework ? { framework: extra.data.framework } : {}),
     evidence_plan: {
       measure: plan.measure.trim(),
       ...(plan.baseline ? { baseline: plan.baseline } : {}),
+      ...(extra.data.evidence_plan?.measure_ref ? { measure_ref: extra.data.evidence_plan.measure_ref } : {}),
+      ...(extra.data.evidence_plan?.evidence_kind ? { evidence_kind: extra.data.evidence_plan.evidence_kind } : {}),
       attester: plan.attester ?? "watcher",
       attester_paid_by: plan.attester_paid_by ?? "protocol",
       horizon_days: plan.horizon_days,
     },
     ...(a.capacity?.trustee_ref ? { trustee_ref: a.capacity.trustee_ref } : {}),
   };
-  return { cap };
+  return { cap, warns };
 }
 
 /** Stage-A floor screen (display-only, spec §2 P2): heuristic flags on
@@ -217,6 +271,8 @@ export async function bountyDeclare(env: Env, a: DeclareArgs) {
     capacity?.dims.length ? `dims: ${capacity.dims.join(",")}` : null,
     capacity?.subsystem ? `subsys: ${capacity.subsystem}` : null,
     capacity?.evidence_plan ? `plan: ${capacity.evidence_plan.measure}` : null,
+    capacity?.flourishing?.length ? `flourishing: ${capacity.flourishing.join(",")}` : null,
+    capacity?.framework ? `framework: ${capacity.framework}` : null,
     a.verification?.params?.nonce ? `nonce: ${a.verification.params.nonce}` : null,
     `claim: reply "widespread claim ${hash}" or POST your deliverable URL`,
   ].filter(Boolean).join("\n");
@@ -291,7 +347,7 @@ export async function bountyDeclare(env: Env, a: DeclareArgs) {
   // markets' private spec stays private, the hash still binds it.
   const { emitEvent } = await import("./events");
   await emitEvent(env, "declare", id, record);
-  const warnings: string[] = [];
+  const warnings: string[] = [...(capRes.warns ?? [])];
   if (target && !bound) warnings.push(`target ${target.platform}/@${target.handle} is not bound — funder should POST /api/identity/bind so style/history verification can run`);
   // Trustee standing (Stage C): capacity.trustee_ref must resolve to a
   // real hat — orgs whose stance.vetoes map floor conditions and whose

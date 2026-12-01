@@ -28,3 +28,15 @@ delivery. The combination is an empty cell.
 | Disputes | support tickets | governance exception, if any | **signed dispute sightings freeze tranche** |
 | Beneficiaries | whoever pays | same | **trustee standing for non-human participants** |
 | Reputation | siloed scalar | cert balance | **dimensional ERC-8004 (verified ΔC)** |
+
+### Science adaptation
+
+Who closes the finding→mechanism loop fastest, honestly:
+
+| | Regen Network | Hypercerts | QF rounds | **Widespread** |
+|---|---|---|---|---|
+| Science→code lag | 3–6 mo pipeline | eval-free attestations | static formula | **`science_refs` lineage — every mechanism cites its finding id** |
+| Evidence binding | DMRV (strong, slow) | hypercert claim | votes | **DID attest + `measure_ref` horizon re-fetch + trace** |
+| Aggregation | project-level | claim-level | quadratic sum | **min-subdim, non-compensatory, all-life (human never offsets non-human)** |
+| Judge-change rigor | — | — | — | **κ-gate (κ + AB/BA + ≥3 reps) before adjudicator changes ship** |
+| Pack extensibility | curated | open | closed | **permissionless DomainPack contract** |

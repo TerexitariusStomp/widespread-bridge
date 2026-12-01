@@ -2031,6 +2031,20 @@ fn record_capacity(m: &Value) {
     let key = format!("cap:{dim}");
     let cur = mt.get(&key).and_then(|x| x.as_i64()).unwrap_or(0);
     mt.as_object_mut().unwrap().insert(key, json!(cur + delta));
+    // All-life flourishing sub-counters: declared flourishing subdims book
+    // against cap:{dim}:{sub} — human and non-human dims ledger
+    // identically (a biodiversity gain lands on C_e, never offsets into
+    // human axes; the max index surfaces the least-off subdim).
+    {
+        let cap = market_spec(m).get("capacity").cloned().unwrap_or(json!({}));
+        if let Some(subs) = cap.get("flourishing").and_then(|f| f.as_array()) {
+            for sub in subs.iter().filter_map(|x| x.as_str()) {
+                let k = format!("cap:{dim}:{sub}");
+                let c = mt.get(&k).and_then(|x| x.as_i64()).unwrap_or(0);
+                mt.as_object_mut().unwrap().insert(k, json!(c + delta));
+            }
+        }
+    }
     let mut q: Vec<Value> = mt.get("reverify")
         .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
     if horizon_days > 0.0 {
@@ -5181,7 +5195,17 @@ fn capacityIndex() -> String {
     })).collect();
     let pending: Vec<Value> = mt.get("reverify")
         .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
-    jret(json!({"dims": dims, "pendingReverify": pending}))
+    // per-flourishing-subdim ledger — the all-life view: every declared
+    // subdim's verified delta, so the least-off life axis is visible.
+    let flourishing: Vec<Value> = mt.as_object()
+        .map(|o| o.iter()
+            .filter(|(k, _)| k.matches(':').count() == 2 && k.starts_with("cap:"))
+            .map(|(k, v)| json!({"dim": k.trim_start_matches("cap:"),
+                "total": v.as_i64().unwrap_or(0)}))
+            .collect())
+        .unwrap_or_default();
+    jret(json!({"dims": dims, "pendingReverify": pending,
+        "human_flourishing": flourishing}))
 }
 
 fn tick_horizon() {
@@ -7458,6 +7482,29 @@ fn seed_packs() {
         }));
         push_meta_list("packIds", "regnet-eval");
     }
+    // human-flourishing — all-life frame: human and non-human dims are
+    // first-class citizens; no leg lets human gains compensate non-human
+    // harm (verdictRule all_required = min-subdim semantics).
+    if get_pack("human-flourishing").is_none() {
+        put_pack("human-flourishing", &json!({
+            "name": "human-flourishing", "version": 1, "active": true,
+            "desc": "Flourishing outcomes (FAI/FI-style dims + sentient/ecological axes) — every leg machine-checkable or DID-attested; survey legs are human_report and never sufficient alone.",
+            "verdictRule": "all_required",
+            "legs": [
+                {"id": "flourishing_dims_declared", "kind": "auto", "required": true,
+                 "note": "claimed subdims ⊆ funder-declared capacity.flourishing"},
+                {"id": "counterfactual_baseline",   "kind": "auto", "required": true,
+                 "note": "evidence_plan.baseline present — deltas need a from"},
+                {"id": "flourishing_metric",        "kind": "auto", "required": false,
+                 "note": "declare-pinned measure_ref fetched at horizon vs baseline — outcall leg"},
+                {"id": "did_independence",          "kind": "auto", "required": true,
+                 "note": "attester DID ≠ claimant — the paid party never attests itself"},
+                {"id": "horizon_outcome",           "kind": "policy", "required": false,
+                 "note": "scheduled re-verification at evidence_plan horizon, not a check"},
+            ],
+        }));
+        push_meta_list("packIds", "human-flourishing");
+    }
     // jimbo530 ecosystem — on-chain attestable impact legs (Base/Robinhood).
     if get_pack("tasern-impact").is_none() {
         put_pack("tasern-impact", &json!({
@@ -7757,6 +7804,40 @@ async fn evalAuto(packName: String, subject: String) -> String {
                     "evidence": {"fetchError": e}} }),
             }
         } else { json!({}) }
+    } else if packName == "human-flourishing" {
+        // subject: {flourishingDims:[], declaredDims:[], baseline, claimant,
+        //           attesterDid, measureRef?, threshold?}
+        let mut legs = evalauto::flourishing_legs(&subj);
+        // Machine leg: fetch the declare-pinned measure endpoint and
+        // compare against baseline — the attester triggers, the
+        // endpoint asserts (declare-pinning is the poison defense).
+        let mref = vstr(&subj, "measureRef");
+        if !mref.is_empty() && mref.starts_with("https://") {
+            let base = subj.get("baseline")
+                .and_then(|b| b.as_f64().or_else(|| b.as_str().and_then(|t| t.parse().ok())));
+            let thresh = subj.get("threshold").and_then(|t| t.as_f64());
+            match evalauto::get_json(&mref).await {
+                Ok(body) => {
+                    let observed = body.get("value").or_else(|| body.get("score"))
+                        .and_then(|v| v.as_f64());
+                    let pass = observed.map(|o| {
+                        let above_base = base.map(|b| o > b).unwrap_or(true);
+                        let above_thr = thresh.map(|t| o >= t).unwrap_or(true);
+                        above_base && above_thr
+                    }).unwrap_or(false);
+                    legs.as_object_mut().unwrap().insert("flourishing_metric".into(),
+                        json!({"pass": pass, "source": "auto",
+                            "evidence": {"url": mref, "observed": observed,
+                                "baseline": base, "threshold": thresh}}));
+                }
+                Err(e) => {
+                    legs.as_object_mut().unwrap().insert("flourishing_metric".into(),
+                        json!({"pass": false, "source": "auto",
+                            "evidence": {"url": mref, "fetchError": e}}));
+                }
+            }
+        }
+        legs
     } else if packName == "futarchy-admission" {
         // Internal legs — no outcalls: the bet resolves on our own
         // verified-capacity index and claim flow, both in-canister.

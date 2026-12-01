@@ -1,0 +1,30 @@
+{
+  "market": {
+    "id": "decl:flour1",
+    "capacity": {
+      "dims": ["C_h"],
+      "flourishing": ["health", "relationships"],
+      "framework": "FI",
+      "evidence_plan": {
+        "measure": "wellbeing score delta",
+        "baseline": "62",
+        "horizon_days": 90
+      }
+    },
+    "verification": { "class": "platform-url", "params": { "metric": { "url": "https://metrics.example.org/wellbeing/1", "threshold": 70 } } }
+  },
+  "claim": {
+    "ref": "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    "actor": "worker1",
+    "evidence": {
+      "flourishing_dims": ["health"],
+      "evidence_kind": "attestation",
+      "attestation": {
+        "did": "did:plc:nurse9000",
+        "platform": "bluesky",
+        "handle": "nurse9000.bsky.social",
+        "proof": "https://bsky.app/profile/nurse9000.bsky.social/post/xyz"
+      }
+    }
+  }
+}

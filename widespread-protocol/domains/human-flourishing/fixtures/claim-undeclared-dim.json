@@ -1,0 +1,12 @@
+{
+  "market": {
+    "id": "decl:flour3",
+    "capacity": { "dims": ["C_h"], "flourishing": ["health"] }
+  },
+  "claim": {
+    "ref": "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    "actor": "worker1",
+    "evidence": { "flourishing_dims": ["financial"], "evidence_kind": "trace" }
+  },
+  "expect_failures": ["not declared by funder"]
+}

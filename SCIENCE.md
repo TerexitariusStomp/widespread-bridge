@@ -20,5 +20,11 @@ Current research the verifier encodes (sources cited):
 | Round-robin judge assignment cancels additive judge offsets at single-judge cost (CyclicJudge, EMNLP 2026) | rotate judges across markets when panel budget is fixed | `src/judge/cyclicSeat` — claim-hash-seeded seat→model rotation in `adjudicatePanel` (shipped) |
 | Multicalibration bounds all bias groups incl. unknown (CaLLM, arXiv 2610.18108); self-preference bias quantified across 20 LLMs (arXiv 2604.22891) | post-hoc calibration candidate; no same-family majority on panels | `src/judge/multicalibratedScore` — (model × score-decile) buckets shrink reported strength toward realized rates (shipped) |
 
+| Flourishing is multi-dimensional; geometric-mean over objective/subjective/tangential beats sums (Gloo FAI, arXiv 2507.07787) | `FLOURISHING_DIMS` declarations + min-subdim outcome bonus — all-life: human AND non-human dims, never a compensating sum | `src/types.ts`, `src/outcome.ts effectiveBonusBps` |
+| RoF "not ready as reward function" — non-compensatory required (arXiv 2608.00151) | `flourishing_delta` is a labeled model estimate feeding the bonus only, never the verdict | `src/adjudicator.ts`, `src/outcome.ts` |
+| Self-report surveys diverge from behavioral traces (arXiv 2611.08510) | `evidence_kind=survey` → `human_report` flag, half-cap, never sufficient alone | `src/declare.ts`, `src/domains/lifecapacity.ts`, `src/outcome.ts` |
+| Attestations need independence — the paid party can't attest itself | attester DID verified via `verifyBindProof`; DID inequality vs claimant | `src/domains/lifecapacity.ts attestationLeg` |
+| Counterfactual baselines + machine re-verification beat assertion (DMRV criteria) | declare-pinned `measure_ref` fetched at horizon, compared vs baseline | `src/outcome.ts`, canister `evalAuto` `flourishing_metric` leg |
+
 Domain packs implement the domain-pack-v1 contract: resolve → bind-identity →
 prove-work → bind-spec (`src/domains/`).

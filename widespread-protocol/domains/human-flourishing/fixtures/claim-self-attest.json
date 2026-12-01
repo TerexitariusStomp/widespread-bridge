@@ -1,0 +1,15 @@
+{
+  "market": {
+    "id": "decl:flour4",
+    "capacity": { "dims": ["C_h"], "flourishing": ["health"] }
+  },
+  "claim": {
+    "ref": "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    "actor": "worker1",
+    "evidence": {
+      "flourishing_dims": ["health"],
+      "attestation": { "did": "did:plc:w1", "platform": "bluesky", "handle": "Worker1", "proof": "https://bsky.app/profile/worker1/post/a" }
+    }
+  },
+  "expect_failures": ["independence"]
+}

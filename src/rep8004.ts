@@ -50,7 +50,7 @@ export function rep8004For(
   const tagged = dims.length > 0;
   const tag1 = tagged ? dims[0] : "starred";
   const tag2 = tagged
-    ? (dims[1] ?? r.bounty?.domain ?? "capacity")
+    ? (dims[1] ?? (dims.includes("C_h") ? "human" : r.bounty?.domain) ?? "capacity")
     : (r.commits?.length ? "code" : "general");
   const uri = `${r.repo}/claims/${r.seq}`;
   return {

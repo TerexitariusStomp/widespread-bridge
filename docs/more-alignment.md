@@ -156,6 +156,15 @@ New `DomainPack`s whose evidence class is a capacity dimension:
   artifacts. DOI/CID artifacts, citation-graph refs.
 - **`human`** — care work, health/education deliverables. Hardest to
   verify; start with trustee-countersigned completion attestations.
+  **SHIPPED**: `human` + `cultural` packs (`src/domains/lifecapacity.ts`)
+  — DID attestation via `verifyBindProof` (no trustee bottleneck —
+  any verified DID attests, independence = DID inequality), declared
+  `flourishing_dims` ⊆ funder's `capacity.flourishing`, optional
+  `metric:{url,threshold}` guarded-fetch leg, `survey` evidence_kind
+  flagged `human_report`/downweighted. All-life frame: non-human dims
+  (`sentient_welfare|ecological_integrity|biodiversity|habitat`) declare
+  identically and land on `C_e` — human instruments are one measure
+  family, aggregation stays min-subdim (`docs/flourishing-alignment.md`).
 - **`institutional`** — governance participation, audits, transparency
   deliverables. Signed minutes, published audit artifacts.
 

@@ -1,0 +1,17 @@
+{
+  "market": {
+    "id": "decl:flour5",
+    "capacity": { "dims": ["C_e", "C_h"], "flourishing": ["biodiversity", "health"] }
+  },
+  "claim": {
+    "ref": "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    "actor": "worker1",
+    "evidence": {
+      "flourishing_dims": ["biodiversity"],
+      "evidence_kind": "trace",
+      "trace_ref": "ipfs://bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+      "attestation": { "did": "did:plc:ranger", "platform": "github", "handle": "ranger9", "proof": "https://gist.github.com/ranger9/abc123" }
+    }
+  },
+  "note": "non-human flourishing dim on a human pack claim — all-life: same validation path, lands on C_e at the capital layer"
+}

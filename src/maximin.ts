@@ -12,7 +12,7 @@
 
 import type { Env, CapacityDim } from "./types";
 
-const DIMS: CapacityDim[] = ["C_e", "C_h", "C_k", "C_inst", "C_m"];
+const DIMS: CapacityDim[] = ["C_e", "C_h", "C_k", "C_inst", "C_m", "C_c"];
 const statsKey = "pool:funded";
 const treasuryKey = "pool:treasury";
 

@@ -39,6 +39,15 @@ This is the owner's repo — push directly to `master`, PRs optional.
 Contrast with `akosmicgoof/anti-krisis` (external repo): everything
 there goes through PR review, never commit to `main` directly.
 
+## Flourishing layer (all-life)
+
+`src/types.ts FLOURISHING_DIMS` — human FAI/FI dims sit beside non-human
+axes (sentient_welfare, ecological_integrity, biodiversity, habitat);
+human dims need C_h, non-human need C_e, and aggregation is min-subdim
+— no capital compensates another (`docs/flourishing-alignment.md`).
+Packs `human`/`cultural` in `src/domains/lifecapacity.ts`; canister seed
+`human-flourishing`; `/api/science` serves the finding→mechanism table.
+
 ## Verify
 
 `npm test` — worker suite (416 tests). Public endpoints verified post-deploy.

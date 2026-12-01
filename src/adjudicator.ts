@@ -40,7 +40,9 @@ preference, verbosity preference, self-preference toward model-written
 text, recency. Report only the debiased result.
 
 When the bounty carries a capacity declaration, also include:
-"capacity_delta":{"C_e":<−1..1>,"C_h":<−1..1>,"C_k":<−1..1>,"C_inst":<−1..1>,"C_m":<−1..1>} — your estimate of the work's effect on each declared dimension (0 = none, negative = harm);
+"capacity_delta":{"C_e":<−1..1>,"C_h":<−1..1>,"C_k":<−1..1>,"C_inst":<−1..1>,"C_m":<−1..1>,"C_c":<−1..1>} — your estimate of the work's effect on each declared dimension (0 = none, negative = harm);
+when the capacity declaration carries flourishing dims, also include:
+"flourishing_delta":{"<dim>":<−1..1>} — one entry per DECLARED flourishing dim only (e.g. happiness, health, sentient_welfare, biodiversity). All life counts: harm to non-human life weighs exactly like harm to human life — gains in one dim never offset harm in another. Anchor to the positive attractor (what flourishing looks like for each affected lifeform), not to absence-of-harm baselines;
 "floor_violation":true|false — true if the work plausibly pushes any declared dimension BELOW its floor (paid astroturfing, engagement farming, scraping, harassment, covert promo). A floor violation is disqualifying regardless of spec-fit — a perfect spam campaign still fails.`;
 
 
@@ -350,6 +352,16 @@ async function callJudge(env: Env, input: AdjudicatorInput, model: string, blind
         .filter(([, v]) => typeof v === "number" && Number.isFinite(v))
         .map(([k, v]) => [k, Math.max(-1, Math.min(1, v as number))]))
     : null;
+  // flourishing_delta: same clamp shape as capacity_delta, keyed by the
+  // declared flourishing subdims (all-life — human and non-human alike).
+  const rawFlo = parsed?.flourishing_delta;
+  const hasFlourishing = !!input.bounty?.capacity?.flourishing?.length;
+  const flourishingDelta = rawFlo && typeof rawFlo === "object" && !Array.isArray(rawFlo)
+    ? Object.fromEntries(Object.entries(rawFlo as Record<string, unknown>)
+        .filter(([k, v]) => typeof v === "number" && Number.isFinite(v) &&
+          (input.bounty?.capacity?.flourishing ?? []).includes(k as never))
+        .map(([k, v]) => [k, Math.max(-1, Math.min(1, v as number))]))
+    : null;
   const hasCapacity = !!input.bounty?.capacity?.dims?.length;
   const selfConf =
     typeof parsed?.confidence === "number" && Number.isFinite(parsed.confidence)
@@ -377,6 +389,10 @@ async function callJudge(env: Env, input: AdjudicatorInput, model: string, blind
     ...(hasCapacity ? {
       capacity_delta: capacityDelta,
       floors_respected: !floorViolation,
+    } : {}),
+    ...(hasFlourishing ? {
+      flourishing_delta: flourishingDelta,
+      science_refs: ["fai-7dim", "rof-noncompensatory", "survey-not-trace"],
     } : {}),
     ...(sig.signature_id ? { signature_id: sig.signature_id } : {}),
     ...(sig.tee_signature ? { tee_signature: sig.tee_signature } : {}),

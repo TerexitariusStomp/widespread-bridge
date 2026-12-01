@@ -151,14 +151,54 @@ export interface Env {
 /** MORE capacity declaration (docs/more-alignment.md §2 Phase 1, Stage A).
  *  dims are DECLARED, not adjudicated — optional, backward compatible;
  *  untagged markets behave exactly as before. */
-export type CapacityDim = "C_e" | "C_h" | "C_k" | "C_inst" | "C_m";
+export type CapacityDim = "C_e" | "C_h" | "C_k" | "C_inst" | "C_m" | "C_c";
+
+/** Flourishing sub-dimensions — ALL-LIFE frame (more for all life, not
+ *  human-over-life). The human-side axes reuse the Gloo FAI 7-dim
+ *  taxonomy / Harvard Flourishing Index instruments as one *measure
+ *  family*; the non-human axes are first-class and NEVER compensable by
+ *  human gains — aggregation is min-subdim, never a sum. */
+export type FlourishingDim =
+  // human-side (FAI/FI instruments — measure_refs, not the frame)
+  | "happiness" | "health" | "meaning" | "character" | "relationships"
+  | "financial" | "faith"
+  // non-human life — declared and weighted like every other dim
+  | "sentient_welfare" | "ecological_integrity" | "biodiversity" | "habitat";
+export const HUMAN_FLOURISHING_DIMS: readonly FlourishingDim[] = [
+  "happiness", "health", "meaning", "character", "relationships",
+  "financial", "faith",
+];
+export const FLOURISHING_DIMS: readonly FlourishingDim[] = [
+  ...HUMAN_FLOURISHING_DIMS,
+  "sentient_welfare", "ecological_integrity", "biodiversity", "habitat",
+];
+
+/** How outcome evidence reaches the verifier. `survey` is human-sourced
+ *  upstream — flagged human_report, downweighted, never sufficient
+ *  alone (survey ≠ trace, arXiv 2611.08510). */
+export type EvidenceKind = "trace" | "metric" | "attestation" | "survey" | "model_estimate";
+
 export interface CapacityTag {
   dims: CapacityDim[];
   subsystem?: string;
   floor_attestation?: string;
+  /** Flourishing objectives the work targets — subset of FLOURISHING_DIMS,
+   *  all-life: human and non-human dims are declared identically. */
+  flourishing?: FlourishingDim[];
+  /** Measurement framework the work binds to — e.g. "FAI", "WHO-5",
+   *  "PERMA", "FI" (JMIR e106380: name the instrument, don't improvise). */
+  framework?: string;
+  /** Funder-steered outcome-bonus cap (10–25): reserves the bonus for
+   *  whichever flourishing subdim ends least-advantaged — maximin on the
+   *  payoff, not just the measurement. */
+  least_advantaged_bps?: number;
   evidence_plan?: {
     measure: string;
     baseline?: string;
+    /** Machine-checkable outcome target — a URL the verifier fetches at
+     *  horizon and compares against baseline (declare-time pinned). */
+    measure_ref?: string;
+    evidence_kind?: EvidenceKind;
     attester: "claimant" | "funder" | "watcher" | "trustee";
     attester_paid_by: "protocol" | "funder" | "claimant";
     horizon_days: number;
@@ -479,6 +519,13 @@ export interface Adjudication {
    *  and labeled as such (never presented as measured capacity). Null when
    *  the market carries no capacity tag. */
   capacity_delta?: Record<string, number> | null;
+  /** Per-flourishing-dim delta estimate (all-life: human AND non-human
+   *  dims; -1..1 clamped, model-labeled — RoF caveat: an estimate, never
+   *  a reward function). Null when no flourishing dims were declared. */
+  flourishing_delta?: Record<string, number> | null;
+  /** Finding→mechanism lineage — stable source ids into SCIENCE.md
+   *  (surfaced via /api/science). */
+  science_refs?: string[];
   /** Floor axis: false = the work plausibly pushes a declared dimension
    *  below its floor — disqualifying regardless of spec-fit (Stage B). */
   floors_respected?: boolean;

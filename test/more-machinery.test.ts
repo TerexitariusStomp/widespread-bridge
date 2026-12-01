@@ -83,7 +83,7 @@ describe("maximin pool", () => {
   it("records funding and finds least-funded dim", async () => {
     const e = env();
     // fund every dim so "least" is meaningful — C_e is the scarcest
-    for (const [d, amt] of [["C_e","10"],["C_h","50"],["C_k","30"],["C_inst","80"],["C_m","60"]] as const)
+    for (const [d, amt] of [["C_e","10"],["C_h","50"],["C_k","30"],["C_inst","80"],["C_m","60"],["C_c","70"]] as const)
       await recordFunding(e, [d], amt);
     const st = await poolStatus(e);
     expect(leastFunded(st.dims as never)).toBe("C_e");

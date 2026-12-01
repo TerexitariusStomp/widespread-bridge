@@ -1,0 +1,12 @@
+{
+  "market": {
+    "id": "decl:flour2",
+    "capacity": { "dims": ["C_h"], "flourishing": ["happiness"] }
+  },
+  "claim": {
+    "ref": "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    "actor": "worker1",
+    "evidence": { "flourishing_dims": ["happiness"], "evidence_kind": "survey" }
+  },
+  "expect_failures": ["survey alone"]
+}

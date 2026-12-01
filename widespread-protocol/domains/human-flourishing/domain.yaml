@@ -1,0 +1,37 @@
+# domain-pack-v1 — human flourishing (all-life frame)
+# The human pack is one capital of six — flourishing objectives here are
+# NEVER compensable by or for non-human dims (min-subdim aggregation).
+name: human
+version: 1
+display: Human flourishing — DID-attested outcomes (all-life frame)
+evidence_class: capacity-dimension
+capacity_dim: C_h
+
+# Science lineage — /api/science ids (artifact → paper, honest refs).
+science:
+  - id: fai-7dim
+    ref: "Gloo Flourishing Assessment Index methodology"
+    source: "arXiv 2507.07787 + docs.gloo.com"
+    role: "7-dim taxonomy + geometric-mean aggregation spec"
+  - id: rof-noncompensatory
+    ref: "Reward of Flourishing"
+    source: "arXiv 2608.00151"
+    role: "non-compensatory mandate — not ready as reward fn → bonus-only"
+  - id: survey-not-trace
+    ref: "survey ≠ trace divergence"
+    source: "arXiv 2611.08510"
+    role: "survey evidence_kind = human_report, downweighted"
+  - id: fi-instrument
+    ref: "VanderWeele & Teubner, Harvard Flourishing Index"
+    source: "Information 17(1):88"
+    role: "canonical measure_ref instrument family (WHO-5/PERMA siblings)"
+
+# Evidence the verifier accepts — machines check, DIDs attest.
+evidence:
+  flourishing_dims: "required — ⊆ market.capacity.flourishing (all dims, incl. non-human)"
+  attestation: "required — {did,platform,handle,proof} via verifyBindProof (sig/proof tier)"
+  evidence_kind: "trace|metric|attestation|survey|model_estimate — survey flagged human_report"
+  metric: "optional — verification.params.metric {url,threshold,field?}, ssrf-guarded fetch"
+  trace_ref: "optional — any resolvable artifact locator"
+
+independence: "attester DID ≠ claimant — the paid party never attests itself"

@@ -25,11 +25,18 @@ export interface OutcomeState {
   evidence_plan: {
     measure: string;
     baseline?: string;
+    measure_ref?: string;
+    evidence_kind?: string;
     attester: string;
     attester_paid_by: string;
     horizon_days: number;
   };
   bonus_bps: number;             // protocol-pool outcome bonus (bps of amount)
+  flourishing?: string[];        // declared flourishing subdims (all-life)
+  framework?: string;
+  least_advantaged_bps?: number; // funder-steered cap (10–25)
+  /** Machine-checked bonus facts at verify time. */
+  bonus?: { effective_bps: number; min_delta: number; survey_only: boolean; measure?: { observed: number; baseline?: number } };
   due_at: number;                // ms epoch — horizon elapsed
   attester?: string;             // who submitted outcome evidence
   evidence?: Record<string, unknown>;
@@ -45,6 +52,28 @@ const key = (id: string) => `outcome:${id}`;
  *  outcome, never withheld from delivery. */
 export function bonusBps(dims: string[]): number {
   return Math.min(25, 10 + 5 * Math.max(0, dims.length - 1));
+}
+
+/** Non-compensatory bonus: the outcome bonus scales by the LEAST-improved
+ *  declared flourishing dim — human gains never compensate non-human harm
+ *  (more for all life). Unverified dims count as 0 by construction.
+ *  `least_advantaged_bps` lets the funder steer the cap toward whichever
+ *  dim ends least-advantaged; survey-only evidence halves it (human_report
+ *  is downweighted, never sufficient alone). */
+function effectiveBonusBps(
+  st: OutcomeState,
+  deltas: Record<string, number>,
+  surveyOnly: boolean,
+): { effective_bps: number; min_delta: number; survey_only: boolean } {
+  const minDelta = st.flourishing?.length
+    ? Math.min(...st.flourishing.map((d) => deltas[d] ?? 0))
+    : 1; // no flourishing dims declared → bonus tracks verdict only
+  const cap = st.least_advantaged_bps != null
+    ? Math.min(25, Math.max(10, st.least_advantaged_bps))
+    : st.bonus_bps;
+  let effective = Math.round(cap * Math.max(0, Math.min(1, minDelta)));
+  if (surveyOnly) effective = Math.min(effective, Math.floor(cap / 2));
+  return { effective_bps: effective, min_delta: minDelta, survey_only: surveyOnly };
 }
 
 /** Schedule tranche-2 verification for an accepted review. Called from
@@ -63,10 +92,15 @@ export async function scheduleOutcome(env: Env, record: ReviewRecord): Promise<O
     evidence_plan: {
       measure: plan.measure,
       ...(plan.baseline ? { baseline: plan.baseline } : {}),
+      ...(plan.measure_ref ? { measure_ref: plan.measure_ref } : {}),
+      ...(plan.evidence_kind ? { evidence_kind: plan.evidence_kind } : {}),
       attester: plan.attester, attester_paid_by: plan.attester_paid_by,
       horizon_days: plan.horizon_days,
     },
     bonus_bps: bonusBps(dims),
+    ...(record.bounty?.capacity?.flourishing?.length ? { flourishing: record.bounty.capacity.flourishing } : {}),
+    ...(record.bounty?.capacity?.framework ? { framework: record.bounty.capacity.framework } : {}),
+    ...(record.bounty?.capacity?.least_advantaged_bps != null ? { least_advantaged_bps: record.bounty.capacity.least_advantaged_bps } : {}),
     due_at: now + plan.horizon_days * 86_400_000,
     created_at: now, updated_at: now,
   };
@@ -81,7 +115,7 @@ export async function getOutcome(env: Env, id: string): Promise<OutcomeState | n
 /** dim → outcome-validation pack. C_e → ecological, C_k → knowledge;
  *  unmapped dims fall back to the generic platform-url check on the
  *  submitted artifact (structure-level, honest about its limits). */
-const DIM_PACK: Record<string, string> = { C_e: "ecological", C_k: "knowledge" };
+const DIM_PACK: Record<string, string> = { C_e: "ecological", C_k: "knowledge", C_h: "human", C_c: "cultural" };
 
 export async function submitOutcome(
   env: Env, id: string,
@@ -107,9 +141,34 @@ export async function submitOutcome(
   const claim: ClaimRef = { ref, evidence: body.evidence ?? {} };
   const v = await validateDomain(market, claim, env as unknown as Record<string, string | undefined>);
 
+  // measure_ref: the declare-pinned endpoint is fetched at horizon and
+  // compared against baseline — the machine leg attestation triggers
+  // but can't assert (poisoned or absent endpoints degrade, never forge).
+  let measure: { observed: number; baseline?: number } | undefined;
+  if (st.evidence_plan.measure_ref) {
+    const { guardedFetch } = await import("./ssrf");
+    const res = await guardedFetch(st.evidence_plan.measure_ref).catch(() => null);
+    const j = res?.ok ? await res.json().catch(() => null) : null;
+    const observed = Number((j as Record<string, unknown> | null)?.value ?? (j as Record<string, unknown> | null)?.score ?? j);
+    const baseline = st.evidence_plan.baseline != null ? Number(st.evidence_plan.baseline) : undefined;
+    if (Number.isFinite(observed)) {
+      measure = { observed, ...(Number.isFinite(baseline) ? { baseline } : {}) };
+    } else {
+      v.failures.push(`measure_ref ${st.evidence_plan.measure_ref.slice(0, 120)} returned no numeric value`);
+    }
+  }
+
+  // min-subdim bonus — deltas are attester-reported, machine-labeled.
+  const deltas = (body.evidence?.flourishing_deltas ?? {}) as Record<string, number>;
+  const surveyOnly = body.evidence?.evidence_kind === "survey";
+  const bonus = effectiveBonusBps(st,
+    Object.fromEntries(Object.entries(deltas).filter(([, x]) => Number.isFinite(x))),
+    surveyOnly && !measure && !(body.evidence?.attestation));
+
   st.status = v.failures.length ? "failed" : "verified";
   st.attester = claimantActor;
-  st.evidence = { ...body.evidence, validation: v };
+  st.bonus = { ...bonus, ...(measure ? { measure } : {}) };
+  st.evidence = { ...body.evidence, validation: v, ...(measure ? { measure } : {}) };
   st.updated_at = Date.now();
   await env.CLAIMS.put(key(id), JSON.stringify(st));
   return { ok: true, outcome: st, validation: v };

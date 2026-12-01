@@ -316,6 +316,13 @@ app.on(["GET", "POST"], "/api/declarations/:hash{[0-9a-f]{8,16}}/escrow-plan", a
   }
 });
 
+// Science surface: the finding → mechanism → ship-state lineage behind
+// the verifier — generated data, never scraped markdown.
+app.get("/api/science", async (c) => {
+  const { SCIENCE_ROWS } = await import("./science");
+  return json({ rows: SCIENCE_ROWS, count: SCIENCE_ROWS.length });
+});
+
 // M-of-N oracle jury: the public tally surface — registered oracles,
 // and per-market verdict votes. Anyone watches a quorum form.
 app.get("/api/oracles", async (c) => {
