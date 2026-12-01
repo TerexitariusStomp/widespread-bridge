@@ -7248,15 +7248,20 @@ fn put_chain(cid: &str, v: &Value) {
 
 fn seed_chains() {
     // (chainId, family, evmChainId or "", scheme, addressEncoding, nativeToken, rpc)
-    let seeds: [(&str, &str, &str, &str, &str, &str, &str); 19] = [
+    let seeds: [(&str, &str, &str, &str, &str, &str, &str); 20] = [
         ("bitcoin",    "btc",     "",      "ecdsa",           "bech32",  "BTC", ""),
-        ("ethereum",   "evm",     "1",     "ecdsa",           "evm-hex", "ETH", "https://eth.llamarpc.com,https://ethereum.publicnode.com"),
-        ("base",       "evm",     "8453",  "ecdsa",           "evm-hex", "ETH", "https://mainnet.base.org,https://base.llamarpc.com"),
-        ("arbitrum",   "evm",     "42161", "ecdsa",           "evm-hex", "ETH", "https://arb1.arbitrum.io/rpc"),
-        ("optimism",   "evm",     "10",    "ecdsa",           "evm-hex", "ETH", "https://mainnet.optimism.io"),
-        ("polygon",    "evm",     "137",   "ecdsa",           "evm-hex", "POL", "https://polygon-rpc.com"),
-        ("bsc",        "evm",     "56",    "ecdsa",           "evm-hex", "BNB", "https://bsc-dataseed.binance.org"),
-        ("avalanche",  "evm",     "43114", "ecdsa",           "evm-hex", "AVAX", "https://api.avax.network/ext/bc/C/rpc"),
+        // Every EVM seed carries >=2 rpcSources — confirm_burn requires
+        // 2-source agreement, so a single-endpoint chain could never
+        // confirm a burn (verified live 2026-12: llamarpc endpoints and
+        // polygon-rpc.com were dead, replaced).
+        ("ethereum",   "evm",     "1",     "ecdsa",           "evm-hex", "ETH", "https://eth.drpc.org,https://ethereum.publicnode.com"),
+        ("base",       "evm",     "8453",  "ecdsa",           "evm-hex", "ETH", "https://mainnet.base.org,https://base.publicnode.com,https://base.drpc.org"),
+        ("arbitrum",   "evm",     "42161", "ecdsa",           "evm-hex", "ETH", "https://arb1.arbitrum.io/rpc,https://arbitrum-one.publicnode.com"),
+        ("optimism",   "evm",     "10",    "ecdsa",           "evm-hex", "ETH", "https://mainnet.optimism.io,https://optimism.publicnode.com"),
+        ("polygon",    "evm",     "137",   "ecdsa",           "evm-hex", "POL", "https://polygon.drpc.org,https://polygon-bor-rpc.publicnode.com"),
+        ("bsc",        "evm",     "56",    "ecdsa",           "evm-hex", "BNB", "https://bsc-dataseed.binance.org,https://bsc.drpc.org"),
+        ("avalanche",  "evm",     "43114", "ecdsa",           "evm-hex", "AVAX", "https://api.avax.network/ext/bc/C/rpc,https://avalanche.drpc.org"),
+        ("celo",       "evm",     "42220", "ecdsa",           "evm-hex", "CELO", "https://forno.celo.org,https://celo.drpc.org"),
         ("robinhood",  "evm",     "4663",  "ecdsa",           "evm-hex", "USDG", ""),
         ("tron",       "tron",    "",      "ecdsa",           "base58check","TRX", ""),
         ("litecoin",   "btc",     "",      "ecdsa",           "bech32",  "LTC", ""),
