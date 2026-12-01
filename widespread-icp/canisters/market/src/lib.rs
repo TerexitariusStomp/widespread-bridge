@@ -3458,7 +3458,11 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
                     src_amount = u128::from_str_radix(
                         d.trim_start_matches("0x"), 16).unwrap_or(0);
                 }
-                if src_from.is_empty() { src_from = from.to_lowercase() }
+                // Report the 40-char ADDRESS (last 40 of the 64-char topic),
+                // not the padded topic — callers bind it to a wallet.
+                if src_from.is_empty() && from.len() >= 40 {
+                    src_from = from[from.len() - 40..].to_lowercase();
+                }
                 src_bnum = l.get("blockNumber").and_then(|x| x.as_str())
                     .and_then(|h| u64::from_str_radix(
                         h.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
