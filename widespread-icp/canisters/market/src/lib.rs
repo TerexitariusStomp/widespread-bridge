@@ -240,6 +240,15 @@ fn jval(s: Option<String>) -> Option<Value> {
     s.map(|x| serde_json::from_str(&x).unwrap_or(Value::String(x)))
 }
 fn caller() -> String { ic_cdk::api::msg_caller().to_text() }
+
+/// Value-accruing endpoints reject the anonymous principal: credits,
+/// escrow balances, and payout bindings are spendable, so letting the
+/// shared anonymous identity hold them would let ANY anonymous caller
+/// drain or claim them (the principal is public by definition).
+fn assert_not_anon() {
+    assert!(ic_cdk::api::msg_caller() != Principal::anonymous(),
+        "anonymous caller cannot accrue credit");
+}
 fn jret(v: Value) -> String { serde_json::to_string(&v).unwrap() }
 
 // ---- record access ----
@@ -484,6 +493,7 @@ impl EmptyOr for String {
 
 #[update]
 async fn deposit(amount: String) -> String {
+    assert_not_anon();
     let amt: u128 = amount.parse().expect("bad amount");
     let led = ledger().expect("no ledger configured");
     let owner = Principal::from_text(caller()).expect("bad caller");
@@ -509,6 +519,7 @@ async fn deposit(amount: String) -> String {
 
 #[update]
 async fn withdraw(amount: String) -> String {
+    assert_not_anon();
     let amt: u128 = amount.parse().expect("bad amount");
     let led = ledger().expect("no ledger configured");
     let who = caller();
@@ -1370,6 +1381,7 @@ fn shipClaim(payment: String, marketId: String, claimHash: Option<String>, actor
     attested: Option<bool>, payoutIntent: Option<String>,
     contributors: Option<String>,
 ) -> String {
+    assert_not_anon();
     let m = get_market(&marketId).expect("market not open");
     assert!(vs(&m, "status") == Some(OPEN), "market not open");
     // autonomy leash: a controller-stopped (or frozen, or leash-expired)
@@ -1486,6 +1498,7 @@ fn release_claim(market_id: &str, claim_id: &str) -> Option<Value> {
 
 #[update]
 fn withdrawClaim(marketId: String, claimId: String) -> bool {
+    assert_not_anon();
     let cid = id_of(&jval(Some(claimId)).unwrap());
     let c = get_claim(&marketId, &cid).expect("no pending claim");
     assert!(vs(&c, "status") == Some("pending"), "no pending claim");
@@ -3083,6 +3096,7 @@ fn miningCredits(owner: Option<String>) -> String {
 #[update]
 fn attestClaim(marketId: String, claimId: String, packName: String,
     legsJson: String) -> String {
+    assert_not_anon();
     assert!(is_seat(&caller()), "only bonded seats attest");
     let c = get_claim(&marketId, &claimId).expect("claim not found");
     assert!(vs(&c, "status") == Some("pending"), "claim not pending");
@@ -3177,6 +3191,7 @@ fn attestClaim(marketId: String, claimId: String, packName: String,
 #[update]
 fn attestEvidence(marketId: String, claimId: String, packName: String,
     legsJson: String) -> String {
+    assert_not_anon();
     let c = get_claim(&marketId, &claimId).expect("claim not found");
     assert!(vs(&c, "status") == Some("pending"), "claim not pending");
     let k = format!("ac:{marketId}:{claimId}:{packName}");
@@ -3214,6 +3229,7 @@ fn sp_share_put(agent: &str, sh: Map<String, Value>) {
 /// Ring-check: you can't sponsor your sponsor or yourself.
 #[update]
 fn sponsorStake(agent: String, amount: String) -> String {
+    assert_not_anon();
     let me = caller();
     let amt: u128 = amount.parse().expect("bad amount");
     assert!(amt > 0, "zero delegation");
@@ -3239,6 +3255,7 @@ fn sponsorStake(agent: String, amount: String) -> String {
 /// Pull unused delegation back — revocable until locked into a claim.
 #[update]
 fn sponsorWithdraw(agent: String, amount: String) -> String {
+    assert_not_anon();
     let me = caller();
     let amt: u128 = amount.parse().expect("bad amount");
     let mut sh = sp_shares(&agent);
@@ -3265,6 +3282,7 @@ fn sponsorWithdraw(agent: String, amount: String) -> String {
 /// are never self-rewarding. (The unfunded watchtower lane.)
 #[update]
 fn scoutFlag(outId: String, reason: String) -> String {
+    assert_not_anon();
     let me = caller();
     let ep = current_epoch();
     let rk = format!("sflr:{me}:{ep}");
@@ -3295,6 +3313,7 @@ fn scoutFlag(outId: String, reason: String) -> String {
 /// (standing, not stake, is the free-tier asset).
 #[update]
 fn shadowVote(marketId: String, claimId: Option<String>, ruling: String) -> String {
+    assert_not_anon();
     assert!(["pay_claim", "reject_claim", "refund", "dismiss"]
         .contains(&ruling.as_str()), "bad ruling");
     let m = get_market(&marketId).expect("market not open");
@@ -3386,6 +3405,7 @@ fn miningBurns(epoch: Option<u64>) -> String {
 #[update]
 async fn mineBurn(chainId: String, txHash: String, token: String,
     burner: String) -> String {
+    assert_not_anon();
     let cfg = mining_cfg();
     assert!(cfg.get("enabled").and_then(|x| x.as_bool()) == Some(true),
         "mining not enabled");
@@ -3401,18 +3421,33 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
 
     let seen = format!("seen:mb:{chainId}:{txHash}");
     assert!(meta_get().get(&seen).is_none(), "burn already filed");
+    // `burner` must be a FULL EVM address — a prefix/empty value makes the
+    // `ends_with` match below a wildcard that files ANY burn tx for the
+    // caller's credit (and `seen:` then blocks the real burner forever).
+    let b = burner.trim_start_matches("0x");
+    assert!(b.len() == 40 && identity::hex_decode(b).is_some(),
+        "burner must be a full EVM address");
+    // Residual race: credit goes to the filer's principal, so a fast
+    // observer can still front-file a stranger's burn. Full attribution
+    // needs burner->principal binding or a signed EIP-191 proof — tracked
+    // for the identity-binding work.
     let ch = get_chain(&chainId).expect("chain not registered");
     let rpcs: Vec<String> = ch.get("rpcSources")
         .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
     let dead = ["0000000000000000000000000000000000000000",
         "000000000000000000000000000000000000dead"];
-    let mut confirmed = 0u32; let mut amount: u128 = 0; let mut bnum = 0u64;
+    // Each confirming source contributes an (amount, blockNumber) pair;
+    // ALL pairs must agree — previously `amount` was whatever the last
+    // source reported, so one bad RPC could inflate the credited burn
+    // while the other only confirmed existence.
+    let mut observations: Vec<(u128, u64)> = Vec::new();
     for url in rpcs.iter().take(2) {
         let Some(rcpt) = evm::receipt(url, &txHash).await else { continue };
         if rcpt.get("status").and_then(|s| s.as_str()) != Some("0x1") { continue; }
         // Transfer(from=burner, to=0x0|dead, amount) — canonical burn
         let transfer_sig = format!("0x{}", identity::hex_encode(
             &identity::keccak256(b"Transfer(address,address,uint256)")));
+        let mut src_amount: u128 = 0; let mut src_bnum: u64 = 0;
         if let Some(logs) = rcpt.get("logs").and_then(|x| x.as_array()) {
             for l in logs {
                 let topics: Vec<String> = l.get("topics")
@@ -3422,20 +3457,25 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
                 let from = topics[1].trim_start_matches("0x");
                 let to = topics[2].trim_start_matches("0x");
                 if !to.ends_with(dead[0]) && !to.ends_with(dead[1]) { continue; }
-                if !from.to_lowercase().ends_with(
-                    &burner.to_lowercase().trim_start_matches("0x")[..]) { continue; }
+                if !from.to_lowercase().ends_with(&b.to_lowercase()[..]) { continue; }
                 if let Some(d) = l.get("data").and_then(|x| x.as_str()) {
-                    amount = u128::from_str_radix(
+                    src_amount = u128::from_str_radix(
                         d.trim_start_matches("0x"), 16).unwrap_or(0);
                 }
-                bnum = l.get("blockNumber").and_then(|x| x.as_str())
+                src_bnum = l.get("blockNumber").and_then(|x| x.as_str())
                     .and_then(|h| u64::from_str_radix(
                         h.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
+                break; // first burn-shaped match — not last (no overwrite)
             }
         }
-        if amount > 0 { confirmed += 1; }
+        if src_amount > 0 { observations.push((src_amount, src_bnum)); }
     }
-    assert!(confirmed >= 2, "burn not confirmed by >=2 independent sources");
+    assert!(observations.len() >= 2,
+        "burn not confirmed by >=2 independent sources");
+    assert!(observations.iter().all(|o| *o == observations[0]),
+        "burn amount/block disagreement across sources");
+    let amount = observations[0].0;
+    let bnum = observations[0].1;
     // finality depth on source chain
     let confs: u64 = ch.get("confirmations").and_then(|x| x.as_u64()).unwrap_or(12);
     if let Some(latest) = evalauto::post_json(&rpcs[0],
@@ -3487,6 +3527,7 @@ fn effective_payout(p: &str) -> String {
 
 #[update]
 fn setPayoutAddress(evmAddr: String) -> bool {
+    assert_not_anon();
     let a = evmAddr.trim_start_matches("0x");
     assert!(a.len() == 40 && identity::hex_decode(a).is_some(),
         "bad EVM address");
@@ -3723,6 +3764,7 @@ async fn mining_withdraw_inner(who: &str) -> String {
 /// goes to the ACCOUNT OWNER's bound address, so a keeper can trigger it.
 #[update]
 async fn miningWithdraw() -> String {
+    assert_not_anon();
     mining_withdraw_inner(&caller()).await
 }
 
@@ -6874,6 +6916,7 @@ fn mirrorRequestChanges(mirrorId: String, note: Option<String>) -> String {
 #[update]
 fn mirrorClaim(mirrorId: String, marketId: String,
     claimId: String) -> String {
+    assert_not_anon();
     jret(json!({"linked": linkMirrorClaim(mirrorId, marketId, claimId)}))
 }
 
