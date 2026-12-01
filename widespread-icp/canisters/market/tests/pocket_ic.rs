@@ -27,10 +27,10 @@ fn wasm() -> Vec<u8> {
     std::fs::read(path).unwrap()
 }
 
-fn controller() -> Principal { Principal::from_slice(&[1]) }
-fn payer() -> Principal { Principal::from_slice(&[2]) }
-fn oracle_owner() -> Principal { Principal::from_slice(&[3]) }
-fn user2() -> Principal { Principal::from_slice(&[4]) }
+fn controller() -> Principal { Principal::self_authenticating([1u8]) }
+fn payer() -> Principal { Principal::self_authenticating([2u8]) }
+fn oracle_owner() -> Principal { Principal::self_authenticating([3u8]) }
+fn user2() -> Principal { Principal::self_authenticating([4u8]) }
 
 struct Env {
     pic: PocketIc,
@@ -1394,8 +1394,8 @@ fn bridge_configure_gating_and_reads() {
 
 // ---- PoPW mining: emission ledger, sponsorship pathway, court hardening ----
 
-fn user3() -> Principal { Principal::from_slice(&[5]) }
-fn user4() -> Principal { Principal::from_slice(&[6]) }
+fn user3() -> Principal { Principal::self_authenticating([5u8]) }
+fn user4() -> Principal { Principal::self_authenticating([6u8]) }
 
 fn mining_on(e: &Env, extra: Value) {
     let mut cfg = json!({"enabled": true, "lifePacks": ["regnet-eval"],

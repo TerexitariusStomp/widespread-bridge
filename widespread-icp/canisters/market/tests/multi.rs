@@ -17,7 +17,7 @@ fn wasm(name: &str) -> Vec<u8> {
     std::fs::read(path).unwrap()
 }
 
-fn ctrl() -> Principal { Principal::from_slice(&[1]) }
+fn ctrl() -> Principal { Principal::self_authenticating([1u8]) }
 fn oracle_owner() -> Principal { Principal::from_slice(&[3]) }
 
 fn call(pic: &PocketIc, cid: Principal, sender: Principal, m: &str, args: Vec<u8>) -> String {
