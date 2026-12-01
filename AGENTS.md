@@ -33,6 +33,12 @@ run `npm run sync` (drift fails CI via `npm run sync:check` in `test:all`).
   module imports it. The discovery copy in `core.mjs` is locked byte-identical
   by `widespread-discovery/test/core.test.mjs`.
 
+## Git
+
+This is the owner's repo — push directly to `master`, PRs optional.
+Contrast with `akosmicgoof/anti-krisis` (external repo): everything
+there goes through PR review, never commit to `main` directly.
+
 ## Verify
 
 `npm test` — worker suite (416 tests). Public endpoints verified post-deploy.
