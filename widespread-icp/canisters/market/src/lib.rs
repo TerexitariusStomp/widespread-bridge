@@ -3447,7 +3447,11 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
     // while the other only confirmed existence.
     let mut observations: Vec<(u128, u64)> = Vec::new();
     let mut src_owners: Vec<String> = Vec::new();
-    for url in rpcs.iter().take(2) {
+    // Try every seeded source until two respond — taking only the first
+    // two URLs meant one dead endpoint could never produce the required
+    // pair even when later sources were healthy.
+    for url in rpcs.iter() {
+        if observations.len() >= 2 { break; }
         let Some(rcpt) = evm::receipt(url, txHash).await else { continue };
         if rcpt.get("status").and_then(|s| s.as_str()) != Some("0x1") { continue; }
         // Transfer(from=burner, to=0x0|dead, amount) emitted BY `token`
@@ -3506,14 +3510,23 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
     };
     // finality depth on source chain
     let confs: u64 = ch.get("confirmations").and_then(|x| x.as_u64()).unwrap_or(12);
-    if let Some(latest) = evalauto::post_json(&rpcs[0],
-        evm::rpc_body("eth_blockNumber", json!([]))).await.ok()
-        .and_then(|r| r.get("result").cloned())
-        .and_then(|v| v.as_str().map(|s| s.to_string()))
-        .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()) {
-        if latest < bnum + confs {
-            return Err("burn lacks finality depth".into());
+    // Finality: try each source for the head height — previously only
+    // rpcs[0] was queried and a failure silently skipped the check.
+    let mut latest: Option<u64> = None;
+    for url in rpcs.iter() {
+        if let Some(h) = evalauto::post_json(url,
+            evm::rpc_body("eth_blockNumber", json!([]))).await.ok()
+            .and_then(|r| r.get("result").cloned())
+            .and_then(|v| v.as_str().map(|s| s.to_string()))
+            .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()) {
+            latest = Some(h); break;
         }
+    }
+    match latest {
+        Some(h) if h < bnum + confs =>
+            return Err("burn lacks finality depth".into()),
+        None => return Err("finality check unavailable on all sources".into()),
+        _ => {}
     }
     Ok((amount, bnum, owner))
 }
@@ -3522,11 +3535,25 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
 /// agreement + emitter check + finality mineBurn enforces, but verifies
 /// WITHOUT crediting. AK's Motoko backend can inter-canister-call this
 /// instead of trusting a single raw-RPC receipt. Unauthenticated reads
-/// are fine — the result is public chain data; no anon guard needed.
-/// JSON: {confirmed:true, amount, blockNumber, token} | {confirmed:false, error}.
+/// are fine — the result is public chain data — but each call pays for
+/// up to three HTTPS outcalls, so the endpoint is non-anon and carries a
+/// per-principal cooldown to keep it from becoming a cycle-drain spam
+/// surface. JSON: {confirmed:true, amount, blockNumber, token} |
+/// {confirmed:false, error}.
 #[update]
 async fn verifyBurnFor(chainId: String, txHash: String, token: String,
     burner: String) -> String {
+    assert_not_anon();
+    // Per-caller cooldown: an update call doing 2-3 consensus outcalls is
+    // expensive; throttle each principal to one verification per 10s.
+    let vbk = format!("vb:{}", caller());
+    let now = ic_cdk::api::time();
+    let last = meta_get().get(&vbk).and_then(|x| x.as_u64()).unwrap_or(0);
+    assert!(now.saturating_sub(last) >= 10_000_000_000,
+        "verifyBurnFor rate limited (10s cooldown)");
+    let mut m = meta_get();
+    m[&vbk] = json!(now);
+    meta_set(&m);
     match confirm_burn(&chainId, &txHash, &burner, &token).await {
         Ok((amount, bnum, owner)) => jret(json!({"confirmed": true,
             "amount": amount.to_string(), "blockNumber": bnum.to_string(),

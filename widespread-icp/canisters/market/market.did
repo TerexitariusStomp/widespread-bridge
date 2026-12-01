@@ -548,8 +548,11 @@ service : (opt text, opt text, opt text) -> {
   // agreement + emitter check + finality mineBurn enforces, but verifies
   // WITHOUT crediting. AK's Motoko backend can inter-canister-call this
   // instead of trusting a single raw-RPC receipt. Unauthenticated reads
-  // are fine — the result is public chain data; no anon guard needed.
-  // JSON: {confirmed:true, amount, blockNumber, token} | {confirmed:false, error}.
+  // are fine — the result is public chain data — but each call pays for
+  // up to three HTTPS outcalls, so the endpoint is non-anon and carries a
+  // per-principal cooldown to keep it from becoming a cycle-drain spam
+  // surface. JSON: {confirmed:true, amount, blockNumber, token} |
+  // {confirmed:false, error}.
   verifyBurnFor : (text, text, text, text) -> (text);
   webhook : (text, text, opt text, opt text) -> (text);
   withdraw : (text) -> (text);
