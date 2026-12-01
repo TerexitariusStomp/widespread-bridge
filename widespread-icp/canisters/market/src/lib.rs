@@ -3410,12 +3410,15 @@ fn miningBurns(epoch: Option<u64>) -> String {
 /// block must have the chain's configured finality depth. Shared by
 /// mineBurn (credit) and verifyBurnFor (read-only verification).
 async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
-    token: &str) -> Result<(u128, u64), String> {
-    // `burner` must be a FULL EVM address — a prefix/empty value makes the
+    token: &str) -> Result<(u128, u64, String), String> {
+    // `burner` must be a FULL EVM address — a prefix value makes the
     // `ends_with` match below a wildcard that files ANY burn tx for the
     // caller's credit (and `seen:` then blocks the real burner forever).
+    // Empty "" is the one allowed wildcard — the read-only verifyBurnFor
+    // path uses it to mean "any burner, report the observed owner"; it
+    // stays rejected on the credit path (mineBurn asserts non-empty).
     let b = burner.trim_start_matches("0x");
-    if !(b.len() == 40 && identity::hex_decode(b).is_some()) {
+    if !(b.is_empty() || (b.len() == 40 && identity::hex_decode(b).is_some())) {
         return Err("burner must be a full EVM address".into());
     }
     let tok = token.trim_start_matches("0x").to_lowercase();
@@ -3429,6 +3432,7 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
     // source reported, so one bad RPC could inflate the credited burn
     // while the other only confirmed existence.
     let mut observations: Vec<(u128, u64)> = Vec::new();
+    let mut src_owners: Vec<String> = Vec::new();
     for url in rpcs.iter().take(2) {
         let Some(rcpt) = evm::receipt(url, txHash).await else { continue };
         if rcpt.get("status").and_then(|s| s.as_str()) != Some("0x1") { continue; }
@@ -3436,6 +3440,7 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
         let transfer_sig = format!("0x{}", identity::hex_encode(
             &identity::keccak256(b"Transfer(address,address,uint256)")));
         let mut src_amount: u128 = 0; let mut src_bnum: u64 = 0;
+        let mut src_from = String::new();
         if let Some(logs) = rcpt.get("logs").and_then(|x| x.as_array()) {
             for l in logs {
                 let emitter = l.get("address").and_then(|x| x.as_str())
@@ -3453,6 +3458,7 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
                     src_amount = u128::from_str_radix(
                         d.trim_start_matches("0x"), 16).unwrap_or(0);
                 }
+                if src_from.is_empty() { src_from = from.to_lowercase() }
                 src_bnum = l.get("blockNumber").and_then(|x| x.as_str())
                     .and_then(|h| u64::from_str_radix(
                         h.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
@@ -3460,6 +3466,9 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
             }
         }
         if src_amount > 0 { observations.push((src_amount, src_bnum)); }
+        if src_amount > 0 && src_from.is_empty() == false {
+            src_owners.push(src_from);
+        }
     }
     if observations.len() < 2 {
         return Err("burn not confirmed by >=2 independent sources".into());
@@ -3468,6 +3477,15 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
         return Err("burn amount/block disagreement across sources".into());
     }
     let (amount, bnum) = observations[0];
+    // Observed owner: only reported when every confirming source saw
+    // the same Transfer sender — disagreement stays empty (caller
+    // treats it as unverifiable ownership, never a wrong attribution).
+    let owner = if src_owners.len() == observations.len()
+        && src_owners.iter().all(|o| *o == src_owners[0]) {
+        src_owners[0].clone()
+    } else {
+        String::new()
+    };
     // finality depth on source chain
     let confs: u64 = ch.get("confirmations").and_then(|x| x.as_u64()).unwrap_or(12);
     if let Some(latest) = evalauto::post_json(&rpcs[0],
@@ -3479,7 +3497,7 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
             return Err("burn lacks finality depth".into());
         }
     }
-    Ok((amount, bnum))
+    Ok((amount, bnum, owner))
 }
 
 /// Read-only burn verification for the AK claim lane: the same ≥2-source
@@ -3492,9 +3510,9 @@ async fn confirm_burn(chainId: &str, txHash: &str, burner: &str,
 async fn verifyBurnFor(chainId: String, txHash: String, token: String,
     burner: String) -> String {
     match confirm_burn(&chainId, &txHash, &burner, &token).await {
-        Ok((amount, bnum)) => jret(json!({"confirmed": true,
+        Ok((amount, bnum, owner)) => jret(json!({"confirmed": true,
             "amount": amount.to_string(), "blockNumber": bnum.to_string(),
-            "token": token})),
+            "token": token, "burner": owner})),
         Err(e) => jret(json!({"confirmed": false, "error": e})),
     }
 }
@@ -3522,7 +3540,9 @@ async fn mineBurn(chainId: String, txHash: String, token: String,
     // observer can still front-file a stranger's burn. Full attribution
     // needs burner->principal binding or a signed EIP-191 proof — tracked
     // for the identity-binding work.
-    let (amount, bnum) = match confirm_burn(&chainId, &txHash, &burner, &token).await {
+    assert!(!burner.trim_start_matches("0x").is_empty(),
+        "burner required on the credit path — wildcard is verify-only");
+    let (amount, _bnum, _owner) = match confirm_burn(&chainId, &txHash, &burner, &token).await {
         Ok(v) => v,
         Err(e) => panic!("{e}"),
     };
