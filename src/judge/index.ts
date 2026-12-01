@@ -139,3 +139,124 @@ export function verdictMass(
   }
   return null;
 }
+
+/** Format-normalize (arXiv 2604.23178): style/format is the DOMINANT
+ * judge bias (0.76–0.92 across 4 families; position ≤0.04) — bigger than
+ * every bias we already strip. Deterministic: remove prose-presentation
+ * features (markdown chrome, decorative structure, link/quote syntax)
+ * from claimant-controlled text so polish can't buy score. Content
+ * survives; the judge weighs the work, not its typography.
+ * Applied to the deliverable surfaces in buildPrompt — spec text and
+ * code/diff evidence stay raw (their format IS meaning). */
+export function formatNormalize(text: string): string {
+  return text
+    .replace(/```[\w]*\n?|```/g, "")            // code fences (content kept)
+    .replace(/^#{1,6}\s*/gm, "")                 // headers → plain lines
+    .replace(/(\*\*|__)(.*?)\1/gs, "$2")         // bold
+    .replace(/(^|[^\w])\*([^*]+)\*(?!\w)/gm, "$1$2") // *italic*
+    .replace(/(^|[^\w])_([^_]+)_(?!\w)/gm, "$1$2")   // _italic_
+    .replace(/~~(.*?)~~/g, "$1")                 // strikethrough
+    .replace(/`([^`]*)`/g, "$1")                 // inline code
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")   // links/images → label
+    .replace(/^\s*>+\s?/gm, "")                  // blockquotes
+    .replace(/^\s*[-*+•]\s+/gm, "- ")            // bullet markers unified
+    .replace(/^\s*\d+\.\s+/gm, "- ")             // ordered → unordered
+    .replace(/\|/g, " ")                         // table pipes
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** FP/FN-weighted panel aggregation (arXiv 2609.12002): weight each
+ * vote by the judge's competence on the class it voted for — accept
+ * votes by smoothed true-positive rate, reject votes by smoothed
+ * true-negative rate — rather than counting heads. Laplace prior keeps
+ * a judge with no history at weight ~0 (log-odds of 0.5). Returns
+ * P(accept) in (0,1): a calibrated strength signal, NOT the verdict —
+ * minority-veto stays the TNR floor. */
+export interface JudgeErrorStats { tp: number; tn: number; fp: number; fn: number }
+export function panelVoteWeighted(
+  votes: { model: string; accept: boolean }[],
+  stats: Record<string, JudgeErrorStats | undefined>,
+): number {
+  let acc = 0, rej = 0;
+  for (const v of votes) {
+    const s = stats[v.model];
+    const tpr = ((s?.tp ?? 0) + 1) / ((s?.tp ?? 0) + (s?.fn ?? 0) + 2);
+    const tnr = ((s?.tn ?? 0) + 1) / ((s?.tn ?? 0) + (s?.fp ?? 0) + 2);
+    if (v.accept) acc += Math.log(tpr / (1 - tpr));
+    else rej += Math.log(tnr / (1 - tnr));
+  }
+  return 1 / (1 + Math.exp(-(acc - rej)));
+}
+
+/** Rolling per-model confusion stats on jcal:{model} — the online error
+ * rates panelVoteWeighted reads. Call where the panel's final outcome
+ * is known (dispute resolution / settle), same site as
+ * recordJudgeOutcome. */
+export async function recordVoteOutcome(
+  env: Env, model: string, predictedAccept: boolean, actualAccept: boolean,
+): Promise<void> {
+  const cal = (await env.CLAIMS.get(`jcal:${model}`, "json").catch(() => null)) as
+    Record<string, unknown> | null ?? {};
+  const k = predictedAccept
+    ? (actualAccept ? "tp" : "fp")
+    : (actualAccept ? "fn" : "tn");
+  await env.CLAIMS.put(`jcal:${model}`, JSON.stringify({
+    ...cal, [k]: ((cal[k] as number | undefined) ?? 0) + 1,
+  }));
+}
+export async function voteOutcomeStats(
+  env: Env, models: string[],
+): Promise<Record<string, JudgeErrorStats | undefined>> {
+  const out: Record<string, JudgeErrorStats | undefined> = {};
+  await Promise.all(models.map(async (m) => {
+    const cal = (await env.CLAIMS.get(`jcal:${m}`, "json").catch(() => null)) as
+      Partial<JudgeErrorStats> | null;
+    if (cal) out[m] = { tp: cal.tp ?? 0, tn: cal.tn ?? 0, fp: cal.fp ?? 0, fn: cal.fn ?? 0 };
+  }));
+  return out;
+}
+
+/** CyclicJudge rotation (EMNLP 2026): rotating which model sits in each
+ * panel seat across claims cancels a model's additive offset at
+ * single-judge cost — a fixed seat→model map lets one family's bias
+ * persist in the same seat forever. Rotation seed = claim hash, so the
+ * same claim re-judged keeps the same seating (replication-stable). */
+export function cyclicSeat(roster: string[], seat: number, seedText: string): string {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedText.length; i++) {
+    h = (h ^ seedText.charCodeAt(i)) >>> 0;
+    h = (h * 16777619) >>> 0;
+  }
+  return roster[(seat + h) % roster.length];
+}
+
+/** CaLLM-lite multicalibration (arXiv 2610.18108): bounds ALL bias
+ * groups incl. unknown ones — post-hoc group = (model, score decile).
+ * Pulls a raw panel score toward the realized accept-rate in its
+ * bucket; weight grows with bucket support (n/(n+8) shrinkage — small
+ * samples can't overcorrect). The verdict floor is untouched; this
+ * calibrates the reported strength. */
+export async function multicalibratedScore(
+  env: Env, model: string, raw: number,
+): Promise<number> {
+  const cal = (await env.CLAIMS.get(`mcal:${model}`, "json").catch(() => null)) as
+    { buckets?: Record<string, { n: number; acc: number }> } | null;
+  const b = String(Math.min(9, Math.floor(Math.max(0, Math.min(0.999, raw)) * 10)));
+  const bucket = cal?.buckets?.[b];
+  if (!bucket || bucket.n === 0) return raw;
+  const w = bucket.n / (bucket.n + 8);
+  return raw * (1 - w) + (bucket.acc / bucket.n) * w;
+}
+export async function recordCalibrationOutcome(
+  env: Env, model: string, rawScore: number, accepted: boolean,
+): Promise<void> {
+  const cal = (await env.CLAIMS.get(`mcal:${model}`, "json").catch(() => null)) as
+    { buckets?: Record<string, { n: number; acc: number }> } | null ?? {};
+  const buckets = cal.buckets ?? {};
+  const b = String(Math.min(9, Math.floor(Math.max(0, Math.min(0.999, rawScore)) * 10)));
+  const cur = buckets[b] ?? { n: 0, acc: 0 };
+  buckets[b] = { n: cur.n + 1, acc: cur.acc + (accepted ? 1 : 0) };
+  await env.CLAIMS.put(`mcal:${model}`, JSON.stringify({ ...cal, buckets }));
+}

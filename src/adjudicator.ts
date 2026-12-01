@@ -2,7 +2,7 @@
 // This is the hackathon's "AI" half — a model weighs spec-fit and evidence
 // integrity and returns a structured verdict. No rules engine decides.
 
-import { verdictMass, voirDireAttenuate, recordVoirDireDelta } from "./judge/index";
+import { verdictMass, voirDireAttenuate, recordVoirDireDelta, formatNormalize, panelVoteWeighted, voteOutcomeStats, cyclicSeat, multicalibratedScore } from "./judge/index";
 import { sentryScan, sentryStrip } from "./judge/sentry";
 import type {
   Adjudication,
@@ -130,7 +130,15 @@ interface AdjudicatorInput {
 function buildPrompt(input: AdjudicatorInput, nonce = ""): string {
   const w = (t: unknown) => typeof t === "string" && t ? sanitizeForJudge(t, nonce).text : t;
   const wSealed = (t: unknown) =>
-    typeof t === "string" && t ? sanitizeForJudge(redactPii(t).text, nonce).text : t;
+    typeof t === "string" && t
+      ? sanitizeForJudge(formatNormalize(redactPii(t).text), nonce).text
+      : t;
+  // Claimant prose: normalize format BEFORE sanitize — style/format is
+  // the dominant judge bias (0.76–0.92 vs position ≤0.04), so markdown
+  // polish can't buy score. Spec/commit/diff surfaces keep raw format
+  // (their formatting carries meaning).
+  const wProse = (t: unknown) =>
+    typeof t === "string" && t ? sanitizeForJudge(formatNormalize(t), nonce).text : t;
   const commits = input.commits.map((c) => ({
     sha: c.sha,
     source: c.source,
@@ -148,7 +156,7 @@ function buildPrompt(input: AdjudicatorInput, nonce = ""): string {
         kind: input.entry.kind,
         actor: input.entry.actor,
         hash: input.entry.hash,
-        payload: w(typeof input.entry.payload === "string"
+        payload: wProse(typeof input.entry.payload === "string"
         ? input.entry.payload
         : JSON.stringify(input.entry.payload)),
       },
@@ -652,9 +660,12 @@ export async function adjudicatePanel(env: Env, input: AdjudicatorInput): Promis
   const roster = (env.PANEL_MODELS ??
     `${env.NEAR_AI_MODEL || "deepseek-ai/DeepSeek-V4.1-Flash-1017"},${env.LLM_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast"}`)
     .split(",").map((m: string) => m.trim()).filter(Boolean);
+  const seatSeed = input.entry.hash ?? input.repo;
   const judges = await Promise.all(
     Array.from({ length: seats }, (_, i) =>
-      callJudge(env, input, roster[i % roster.length], true)),
+      // CyclicJudge (EMNLP 2026): rotate the seat->model map by claim hash
+      // so a family's additive offset can't persist in the same seat.
+      callJudge(env, input, cyclicSeat(roster, i, seatSeed), true)),
   );
   const dissent = judges.filter((j) => j.verdict === "reject");
   const accepts = judges.length - dissent.length;
@@ -663,12 +674,25 @@ export async function adjudicatePanel(env: Env, input: AdjudicatorInput): Promis
   // NOT a human review tier. Machines judge; disputes are economic.
   const verdict = dissent.length === 0 ? "accept" : "reject";
   const confidence = accepts / judges.length;
+  // FP/FN-weighted vote (arXiv 2609.12002) + CaLLM-lite decile
+  // calibration (arXiv 2610.18108): the strength signal is weighted by
+  // each judge's error profile on the class it voted, then shrunk toward
+  // the realized accept-rate in its score bucket — the veto verdict
+  // itself is untouched.
+  const wstats = await voteOutcomeStats(env, roster);
+  const weightedRaw = panelVoteWeighted(
+    judges.map((j) => ({ model: j.model, accept: j.verdict === "accept" })),
+    wstats,
+  );
+  const weighted = await multicalibratedScore(env, `panel(${roster.join("|")})`, weightedRaw);
   return {
     verdict,
     reasoning: dissent.length === 0
       ? `panel ${accepts}/${judges.length} accept — ${judges[0]?.reasoning ?? ""}`
       : `minority-veto: ${dissent.length}/${judges.length} dissent → escalate. ${dissent[0]?.reasoning ?? ""}`,
     confidence,
+    panel_weighted: weighted,
+    panel_weighted_raw: weightedRaw,
     model: `panel(${roster.join("|")})`,
     panel: judges.map((j) => ({
       model: j.model, verdict: j.verdict, confidence: j.confidence,

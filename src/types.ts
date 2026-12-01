@@ -470,6 +470,11 @@ export interface Adjudication {
     sanitized_spans?: number; scores?: { candidate: number; score: number; acceptable: boolean }[] }[];
   /** Minority-veto fired — verdict was escalated rather than majority-decided. */
   panel_escalated?: boolean;
+  /** FP/FN-weighted panel strength (arXiv 2609.12002) after CaLLM-lite
+   *  decile calibration (arXiv 2610.18108) — a calibrated P(accept)
+   *  signal; the minority-veto verdict itself is never softened. */
+  panel_weighted?: number;
+  panel_weighted_raw?: number;
   /** MORE typed contribution estimate — per-dimension delta, model-estimated
    *  and labeled as such (never presented as measured capacity). Null when
    *  the market carries no capacity tag. */
