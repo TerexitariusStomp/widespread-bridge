@@ -4,9 +4,10 @@ import { packs } from "./social";
 import { computePacks } from "./compute";
 import { lifeCapacityPacks } from "./lifecapacity";
 import { contributoryPacks } from "./contributory";
+import { atprotoPacks } from "./atproto";
 import type { DomainPack, MarketRef, ClaimRef, ValidateResult } from "./types";
 
-const allPacks = [...packs, ...computePacks, ...lifeCapacityPacks, ...contributoryPacks];
+const allPacks = [...packs, ...computePacks, ...lifeCapacityPacks, ...contributoryPacks, ...atprotoPacks];
 
 export function getDomain(name: string | undefined): DomainPack | null {
   if (!name) return null;
@@ -23,6 +24,7 @@ export function sniffDomain(ref: string): DomainPack {
   if (/^ipfs:\/\//.test(r) || /\/ipfs\/(qm|b[a-z2-7])[a-z0-9]{20,}/.test(r)) return pack("ipfs-artifact");
   if (/^rcpt:\/\//.test(r)) return pack("resource-receipt");
   if (/^widespread:\/\/job\/|^job:|\/api\/jobs\//.test(r)) return pack("runner-job");
+  if (/^at:\/\/[^/]+\/fyi\.widespread\./.test(r)) return pack("atproto-record");
   if (/bsky\.app\/profile|at:\/\//.test(r)) return pack("bluesky-post");
   if (/(x|twitter)\.com\/\w+\/status/.test(r)) return pack("x-post");
   if (/youtube\.com|youtu\.be/.test(r)) return pack("youtube");
