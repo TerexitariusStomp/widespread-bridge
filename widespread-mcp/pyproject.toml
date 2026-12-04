@@ -5,7 +5,7 @@ description = "Local MCP server + CLI for Widespread verified-work bounties — 
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
-dependencies = ["mcp>=1.9.0,<2"]
+dependencies = ["mcp>=1.9.0,<2", "securesystemslib>=1.0", "jcs>=0.3", "cryptography", "atproto>=0.0.52"]
 
 [project.scripts]
 widespread-mcp = "widespread_mcp.server:main"

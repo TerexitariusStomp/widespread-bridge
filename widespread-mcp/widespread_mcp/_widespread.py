@@ -501,6 +501,8 @@ _SCHEMAS: Dict[str, Dict[str, Any]] = {
         "broadcast. Unbounded, free; verdict picks best verified winner."),
 }
 
+from .attest import BINDINGS as _ATTEST_BINDINGS, SCHEMAS as _ATTEST_SCHEMAS  # noqa: E402
+
 _BINDINGS = {
     "wide_bounties": _t_bounties, "wide_post": _t_post,
     "wide_agent": _t_agent, "wide_claim": _t_claim, "wide_ship": _t_ship,
@@ -511,6 +513,9 @@ _BINDINGS = {
     "wide_feed": _t_feed, "wide_runners": _t_runners,
     "wide_market_claim": _t_market_claim,
 }
+
+_BINDINGS.update(_ATTEST_BINDINGS)
+_SCHEMAS.update(_ATTEST_SCHEMAS)
 
 # log side-effects for the local ledger
 _WRAP = {"wide_ship": "ship", "wide_claim": "claim", "wide_accept": "accept",
