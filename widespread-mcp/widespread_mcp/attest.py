@@ -118,7 +118,7 @@ def _t_publish_atproto(a: Dict[str, Any]) -> str:
             return json.dumps({"success": False, "error": "need handle+password args or ATP_HANDLE/ATP_PASSWORD env"})
         from atproto import Client
         client = Client(base_url=a.get("pds") or os.environ.get("ATP_PDS") or "https://bsky.social")
-        client.login(handle, password)
+        client.login(handle, password, fetch_bsky_profile=False)
         payload_bytes = base64.b64decode(env["payload"])
         rkey = hashlib.sha256(payload_bytes).hexdigest()[:32]  # idempotent: same payload, same rkey
         record = {
@@ -128,8 +128,8 @@ def _t_publish_atproto(a: Dict[str, Any]) -> str:
             "signatures": env["signatures"],
             "createdAt": __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime()),
         }
-        resp = client.com.atproto.repo.create_record({
-            "repo": client.me.did, "collection": COLLECTION, "rkey": rkey, "record": record,
+        resp = client.com.atproto.repo.put_record({
+            "repo": client._session.did, "collection": COLLECTION, "rkey": rkey, "record": record,
         })
         return json.dumps({"success": True, "uri": resp.uri, "cid": resp.cid,
                            "note": "atproto timestamps and discovers; the ed25519 signature is the proof"})
