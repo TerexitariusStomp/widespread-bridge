@@ -38,3 +38,22 @@ export interface DomainPack {
   display: string;
   validate: ValidateFn;
 }
+
+/** Network-class resolve failure — the artifact couldn't be FETCHED due to
+ *  infrastructure (network error, timeout, upstream 5xx), not because of
+ *  anything the evidence shows. Distinct from affirmative content failures
+ *  (404, malformed ref, missing DOI): infra failures are retryable and must
+ *  never read as a verdict on the work — review.ts records all-net failure
+ *  sets as "unverifiable", not "rejected". */
+export const netFail = (msg: string) => `resolve-net: ${msg}`;
+export const isNetFailure = (f: string) => f.startsWith("resolve-net:");
+
+/** Classify a fetch outcome: null (threw) or 5xx → net-class; other non-ok
+ *  (404/403/...) → affirmative content failure. Returns the failure string
+ *  or null when the response is usable. */
+export function fetchFailure(res: Response | null, what: string): string | null {
+  if (!res) return netFail(`${what} unreachable — fetch failed (network/timeout)`);
+  if (res.status >= 500) return netFail(`${what} unreachable — upstream ${res.status}`);
+  if (!res.ok) return `resolve: ${what} — HTTP ${res.status}`;
+  return null;
+}

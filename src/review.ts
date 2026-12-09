@@ -92,7 +92,9 @@ export async function runReview(
   // entry (same hash) counts as already-reviewed; a same-seq entry under a
   // different hash is a new claim and earns a fresh review + payout.
   const stored = await getRecord(env, repo, seq);
-  if (stored && !opts.force && stored.claim.hash === entry.hash) return stored;
+  // unverifiable never short-circuits: infra-failed reviews retry on every
+  // pass until verification can actually run (or affirmative evidence lands).
+  if (stored && !opts.force && stored.claim.hash === entry.hash && stored.status !== "unverifiable") return stored;
   if (retractedSeqs(entries, adapter).has(seq)) {
     throw new Error(`entry ${seq} was retracted by its claimant`);
   }
@@ -232,10 +234,17 @@ export async function runReview(
       domainEvidence = v as unknown as Record<string, unknown>;
       packFailures = v.failures;
       if (v.failures.length) {
+        // Transient infra failure (unreachable artifact, upstream 5xx,
+        // crossref down) is not a verdict on the work — record unverifiable,
+        // emit no negative reputation, and let later passes re-review.
+        // Affirmative content failures (404, wrong author, missing terms)
+        // stay rejections.
+        const allNet = v.failures.every((f) => f.startsWith("resolve-net:"));
         const record: ReviewRecord = {
-          id, repo, seq, status: "rejected",
+          id, repo, seq, status: allNet ? "unverifiable" : "rejected",
           claim: entry, chain, commits, crosscheck: check, bounty: redactBounty(bounty),
-          adjudication: { verdict: "reject", reasoning: `domain ${v.pack}: ${v.failures.join("; ")}`, confidence: 1, model: `domain(${v.pack})` },
+          adjudication: allNet ? null
+            : { verdict: "reject", reasoning: `domain ${v.pack}: ${v.failures.join("; ")}`, confidence: 1, model: `domain(${v.pack})` },
           domain_evidence: bounty?.confidential ? stripDomainText(v as unknown as Record<string, unknown>) : v as unknown as Record<string, unknown>,
           payout: null, writeback: null, reviewed_at: Date.now(),
         };
@@ -418,7 +427,7 @@ export async function reviewOutstanding(
   const out: ReviewRecord[] = [];
   for (const entry of shipEntries.slice(-limit)) {
     const stored = await getRecord(env, repo, entry.seq);
-    if (stored && stored.claim.hash === entry.hash) continue;
+    if (stored && stored.claim.hash === entry.hash && stored.status !== "unverifiable") continue;
     out.push(await runReview(env, repo, entry.seq));
   }
   return out;

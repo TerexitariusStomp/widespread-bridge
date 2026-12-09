@@ -111,6 +111,7 @@ function statusBadge(s) {
   if (s === "accepted_paid") return badge("ACCEPTED · PAID","b-ok");
   if (s === "accepted_unpaid") return badge("ACCEPTED · UNPAID","b-mut");
   if (s === "rejected") return badge("REJECTED","b-bad");
+  if (s === "unverifiable") return badge("UNVERIFIABLE · RETRYING","b-mut");
   return badge("ERROR","b-bad");
 }
 

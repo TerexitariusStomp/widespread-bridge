@@ -161,6 +161,7 @@ ${chain.oracles.length ? `<div class="card flat" style="margin-top:22px">
     if (r.status === "accepted_paid") return { cls: "ok", label: "paid" };
     if (r.status === "accepted_unpaid") return { cls: "ok", label: "accepted" };
     if (r.status === "rejected") return { cls: "bad", label: "rejected" };
+    if (r.status === "unverifiable") return { cls: "mut", label: "unverifiable · retrying" };
     if (r.status === "delegated") return { cls: "info", label: "delegated" };
     const v = r.adjudication?.verdict;
     if (v === "accept") return { cls: "ok", label: "accept" };

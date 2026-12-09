@@ -565,7 +565,12 @@ export interface Writeback {
 export type ReviewStatus = "accepted_paid" | "accepted_unpaid" | "rejected" | "error"
   /** Full-blind spec_sealed market — the bridge holds no spec copy and
    *  cannot judge; the funder/collective adjudicates and settles via the
-   *  on-chain oracle quorum. */ | "delegated";
+   *  on-chain oracle quorum. */ | "delegated"
+  /** Verification itself failed on infrastructure (unreachable artifact,
+   *  upstream 5xx, crossref down) — NOT a verdict on the work. Emits no
+   *  negative reputation and is automatically re-reviewed on later passes;
+   *  distinct from "rejected", where the evidence affirmatively failed. */
+  | "unverifiable";
 
 export interface ReviewRecord {
   /** `${owner}/${repo}:${seq}` — KV key + dashboard anchor. */

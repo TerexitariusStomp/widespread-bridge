@@ -8,6 +8,7 @@
 // the 2026 DMRV integrity literature asks for at this layer; physical
 // truth is the outcome bonus's job (two-stage escrow).
 import type { DomainPack, MarketRef, ValidateFn } from "./types";
+import { netFail, fetchFailure } from "./types";
 import { FLOURISHING_DIMS, type CapacityDim, type FlourishingDim } from "../types";
 import { guardedFetch } from "../ssrf";
 import { verifyBindProof } from "../identity";
@@ -80,9 +81,14 @@ const validateKnowledge: ValidateFn = async ({ claim }, ctx) => {
     const doi = stripped;
     const r = await ctx.fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`)
       .catch(() => null);
-    const j = (await r?.json().catch(() => null)) as
+    const netErr = !r ? netFail(`crossref unreachable resolving DOI ${doi}`)
+      : r.status >= 500 ? netFail(`crossref ${r.status} resolving DOI ${doi}`)
+      : null;
+    const j = netErr ? null : (await r?.json().catch(() => null)) as
       { message?: { title?: string[]; DOI?: string; type?: string; published?: unknown } } | null;
-    if (!j?.message?.DOI) {
+    if (netErr) {
+      f.push(netErr);
+    } else if (!j?.message?.DOI) {
       f.push(`resolve: DOI ${doi} not found in Crossref`);
     } else {
       ev.doi = j.message.DOI;
@@ -95,7 +101,8 @@ const validateKnowledge: ValidateFn = async ({ claim }, ctx) => {
     // promise of content, not proof of it.
   } else if (/^https?:\/\//.test(ref)) {
     const r = await ctx.fetch(ref, { method: "HEAD" }).catch(() => null);
-    if (!r || !r.ok) f.push(`resolve: ${ref} unreachable`);
+    const ff = fetchFailure(r, ref.slice(0, 80));
+    if (ff) f.push(ff);
     else ev.url = ref;
   } else {
     f.push(`resolve: not a DOI, CID, or resolvable URL: ${ref.slice(0, 80)}`);
@@ -180,7 +187,9 @@ async function metricLeg(
   if (!m?.url) return;
   const res = await guardedFetch(m.url).catch(() => null);
   if (!res?.ok) {
-    f.push(`resolve: metric endpoint ${m.url.slice(0, 120)} unreachable`);
+    // declare-pinned measure infrastructure — a dead endpoint is the
+    // funder's infra problem, never evidence about the work.
+    f.push(netFail(`metric endpoint ${m.url.slice(0, 120)} unreachable`));
     return;
   }
   const j = await res.json().catch(() => null) as Record<string, unknown> | null;
@@ -239,7 +248,8 @@ const validateCultural: ValidateFn = async ({ market, claim }, ctx) => {
     ev.cid = ref;
   } else if (/^https?:\/\//.test(ref)) {
     const r = await guardedFetch(ref, { method: "HEAD" }).catch(() => null);
-    if (!r?.ok) f.push(`resolve: ${ref.slice(0, 80)} unreachable`);
+    const ff = fetchFailure(r, ref.slice(0, 80));
+    if (ff) f.push(ff);
     else ev.url = ref;
   } else {
     f.push(`resolve: not a CID or resolvable URL: ${ref.slice(0, 80)}`);
@@ -376,8 +386,9 @@ const validateAiFlourishing: ValidateFn = async ({ market, claim }, ctx) => {
     if (res && (res.status === 405 || res.status === 501)) {
       res = await guardedFetch(ref, { method: "GET" }).catch(() => null);
     }
-    if (!res?.ok) f.push(`resolve: artifact ${ref.slice(0, 100)} unreachable`);
-    else ev.artifact_ref = { ref, kind: "url", status: res.status };
+    const ff = fetchFailure(res, `artifact ${ref.slice(0, 100)}`);
+    if (ff) f.push(ff);
+    else if (res) ev.artifact_ref = { ref, kind: "url", status: res.status };
   } else {
     f.push(`resolve: artifact ref is not a CID, DOI, commit, or public URL: ${ref.slice(0, 100)}`);
   }
@@ -421,7 +432,8 @@ const validateAiFlourishing: ValidateFn = async ({ market, claim }, ctx) => {
       } else {
         const res = await guardedFetch(constitutionRef).catch(() => null);
         if (!res?.ok) {
-          f.push(`resolve: constitution ${constitutionRef.slice(0, 100)} unreachable`);
+          f.push(fetchFailure(res, `constitution ${constitutionRef.slice(0, 100)}`)
+            ?? netFail(`constitution ${constitutionRef.slice(0, 100)} unreachable`));
         } else {
           const bytes = await boundedBytes(res, 1_000_000);
           if (!bytes) {
