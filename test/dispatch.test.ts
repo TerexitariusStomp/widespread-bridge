@@ -187,8 +187,29 @@ describe("channel_score routing", () => {
       market_id: "9", platforms: ["olas", "a2a", "wurk"],
     }, "https://wide.example");
     expect(res.records!.map((r) => r.platform)).toEqual(["wurk", "a2a", "olas"]);
-    expect(res.records![0]!.score).toBe(0.9);
-    expect(res.records![2]!.score).toBe(0.2);
+    // Laplace-smoothed: (settled+1)/(settled+failed+2)
+    expect(res.records![0]!.score).toBe(0.83);  // wurk 10/12
+    expect(res.records![2]!.score).toBe(0.25);  // olas 3/12
     expect(res.records![0]!.capability_tags).toContain("feedback");
+  });
+
+  it("work in flight never drops below the neutral prior", async () => {
+    const { channelScore } = await import("../src/dispatch");
+    const kv = fakeKV({
+      // first submission in progress, nothing settled/failed yet
+      "dispatch-perf:wurk": JSON.stringify({ submissions: 1 }),
+    });
+    const env = fakeEnv({ CLAIMS: kv as unknown as Env["CLAIMS"] });
+    expect(await channelScore(env, "wurk")).toBe(0.5);
+    expect(await channelScore(env, "cold-surface")).toBe(0.5);
+  });
+
+  it("one close never zeroes a surface — smoothing absorbs single outcomes", async () => {
+    const { channelScore } = await import("../src/dispatch");
+    const kv = fakeKV({
+      "dispatch-perf:wurk": JSON.stringify({ submissions: 3, settled: 0, failed: 1 }),
+    });
+    const env = fakeEnv({ CLAIMS: kv as unknown as Env["CLAIMS"] });
+    expect(await channelScore(env, "wurk")).toBe(0.33); // 1/3, not 0
   });
 });

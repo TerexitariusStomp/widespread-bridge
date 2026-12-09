@@ -41,15 +41,19 @@ const CAPABILITY_PRIORS: Record<string, string[]> = {
 const PREFIX = "dispatch:";
 const PLATFORMS = new Set([...EVM8183_PLATFORMS, ...DESCRIPTOR_ONLY]);
 
-/** Execution-grounded channel score: settled-delivery rate per surface from
- * KV counters (written by collect/settle), never the platform's own
- * description. Cold surfaces get a neutral 0.5 prior so they can prove out. */
+/** Execution-grounded channel score: Laplace-smoothed settled-delivery rate
+ * per surface from KV counters (written by collect/settle), never the
+ * platform's own description. Neutral 0.5 until TERMINAL outcomes exist —
+ * a surface with submissions merely in flight has no evidence either way
+ * and must not drop below the prior; smoothing keeps a single close from
+ * zeroing the record (close means non-delivery regardless of cause, and
+ * the smoothing absorbs payer-cancellation noise). */
 export async function channelScore(env: Env, platform: string): Promise<number> {
   const perf = await env.CLAIMS.get<{ submissions?: number; settled?: number; failed?: number }>(
     `dispatch-perf:${platform}`, "json").catch(() => null);
-  if (!perf || !(perf.submissions ?? 0)) return 0.5;
-  const settled = perf.settled ?? 0, failed = perf.failed ?? 0;
-  return Math.round((settled / Math.max(1, settled + failed)) * 100) / 100;
+  const settled = perf?.settled ?? 0, failed = perf?.failed ?? 0;
+  if (!perf || settled + failed === 0) return 0.5;
+  return Math.round(((settled + 1) / (settled + failed + 2)) * 100) / 100;
 }
 
 /** Update delivery counters — called by collect when a channel produces a
@@ -293,6 +297,10 @@ export async function markDispatch(
   const updated: DispatchRecord = { ...rec, ref, state: state ?? "active", updated_at: Date.now() };
   await env.CLAIMS.put(key, JSON.stringify(updated));
   if (state === "settled") await recordPerf(env, platform, "settled");
+  // closed = the dispatch terminated without a settled delivery. The mark
+  // caller can't machine-distinguish expiry-no-claims from cancellation,
+  // and both are non-delivery from the routing layer's perspective — the
+  // channel score's Laplace smoothing absorbs the mis-attribution noise.
   if (state === "closed") await recordPerf(env, platform, "failed");
   return updated;
 }
