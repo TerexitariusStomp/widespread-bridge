@@ -165,6 +165,16 @@ New `DomainPack`s whose evidence class is a capacity dimension:
   (`sentient_welfare|ecological_integrity|biodiversity|habitat`) declare
   identically and land on `C_e` — human instruments are one measure
   family, aggregation stays min-subdim (`docs/flourishing-alignment.md`).
+- **`ai-flourishing`** — post-training AI systems toward an explicit
+  all-life objective. **SHIPPED**: prompt-only claims hard-fail; the pack
+  requires post-training method evidence, a pinned constitutional
+  objective with human/non-human/long-timescale scope, complete coverage
+  of declared flourishing dims, non-compensatory evaluator aggregation,
+  reward/preference/rule artifacts, and independently DID-attested
+  holdout evaluation (`docs/flourishing-alignment.md`). This turns the
+  alignment-research literature (Constitutional AI, rule-based rewards,
+  cooperative IRL, ecological RL) into a verifiable work market rather
+  than a prompt-level claim.
 - **`institutional`** — governance participation, audits, transparency
   deliverables. Signed minutes, published audit artifacts.
 
@@ -361,7 +371,7 @@ style. Citations are to the 2025–26 literature.
 | 1 | `capacity` schema + `evidence_plan` + declare grammar | S | everything |
 | 2 | Adjudicator floor review + `capacity_delta` verdict | S | the objective itself |
 | 3 | rep8004 dimensional tags | XS | portable reputation |
-| 4 | `ecological` + `knowledge` packs | M | real life-capacity evidence |
+| 4 | `ecological` + `knowledge` + `ai-flourishing` packs | M | real life-capacity + alignment-work evidence |
 | 5 | Discovery capacity tags + snapshot + dispute events | S | public C(t) index, selection-against |
 | 6 | DAO maximin matching pool | M | W's min-term in production |
 | 7 | Two-stage outcome escrow, watcher attestation | M | delivery→outcome verification |
@@ -527,7 +537,7 @@ Estimated new custom code by phase:
 | 1 schema+grammar | ~200 | zod schema, declare-grammar tokens, feed plumbing |
 | 2 floor gate | ~150 | json-rules-engine wiring + adjudicator axis |
 | 3 typed verdicts | ~100 | verdict schema + rep8004 tag mapping |
-| 4 packs | ~400 | four `validate` fns wrapping OSS/APIs — packs are glue by design |
+| 4 packs | ~650 | five `validate` fns wrapping OSS/APIs — packs are glue by design |
 | 5 escrow split | ~300 | contract tranche logic + re-verification endpoint |
 | 6 maximin pool | ~150 | scarcity selector + PotLock pot wiring |
 | 7 discovery | ~100 | event-family tags + dispute handler |

@@ -45,8 +45,11 @@ there goes through PR review, never commit to `main` directly.
 axes (sentient_welfare, ecological_integrity, biodiversity, habitat);
 human dims need C_h, non-human need C_e, and aggregation is min-subdim
 — no capital compensates another (`docs/flourishing-alignment.md`).
-Packs `human`/`cultural` in `src/domains/lifecapacity.ts`; canister seed
-`human-flourishing`; `/api/science` serves the finding→mechanism table.
+Packs `human`/`cultural`/`ai-flourishing` in `src/domains/lifecapacity.ts`;
+`ai-flourishing` verifies post-trained all-life alignment work (prompt-only
+hard-fails; pinned constitution, complete dim coverage, non-compensatory
+evaluator, reward/training artifacts, independent holdout attestation).
+Canister seed `human-flourishing`; `/api/science` serves the finding→mechanism table.
 
 ## Verify
 

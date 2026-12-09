@@ -7,7 +7,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod/v4";
-import type { Env } from "./types";
+import { FLOURISHING_DIMS, type Env, type FlourishingDim } from "./types";
 import { feedDoc, queryFeed, RUNNERS } from "./feed";
 import { bountyDeclare, bountyBroadcast, specReveal } from "./declare";
 import { bindStatement, bindInstructions, registerBinding, listBindings, resolveHandle, revokeBinding } from "./identity";
@@ -21,6 +21,24 @@ import { nearViewCall } from "./nearops";
 const json = (v: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(v, null, 1) }],
   structuredContent: v as Record<string, unknown>,
+});
+
+const flourishingDimInput = z.enum(FLOURISHING_DIMS as [FlourishingDim, ...FlourishingDim[]]);
+const capacityInputSchema = z.object({
+  dims: z.array(z.enum(["C_e", "C_h", "C_k", "C_inst", "C_m", "C_c"])).min(1),
+  subsystem: z.string().optional(), floor_attestation: z.string().optional(),
+  flourishing: z.array(flourishingDimInput).max(16).optional(),
+  framework: z.string().max(64).optional(),
+  least_advantaged_bps: z.number().min(10).max(25).optional(),
+  evidence_plan: z.object({
+    measure: z.string(), baseline: z.string().optional(),
+    measure_ref: z.url({ protocol: /^https$/ }).optional(),
+    evidence_kind: z.enum(["trace", "metric", "attestation", "survey", "model_estimate"]).optional(),
+    attester: z.enum(["claimant", "funder", "watcher", "trustee"]).default("watcher"),
+    attester_paid_by: z.enum(["protocol", "funder", "claimant"]).default("protocol"),
+    horizon_days: z.number(),
+  }),
+  trustee_ref: z.string().optional(),
 });
 
 export async function handleMcpRequest(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -188,18 +206,8 @@ export async function handleMcpRequest(req: Request, env: Env, ctx: ExecutionCon
       adjudicator_x25519_pubkeys: z.array(z.string()).optional().describe("D3b adjudicator collective — declared juror x25519 pubkeys (≤16). Each needs a spec_sealed_adjudicators_b64 copy; workers seal deliverables to all of them (ciphertext_adjudicators_b64). Operators judge instead of the bridge."),
       spec_sealed_adjudicators_b64: z.record(z.string(), z.string()).optional().describe("pubkey → crypto_box_seal(spec, that juror's x25519 pubkey) — one copy per declared adjudicator"),
       meter: z.string().optional(), threshold: z.number().optional(), window: z.string().optional(),
-      dims: z.string().optional().describe("Comma-separated capacity dims: C_e,C_h,C_k,C_inst,C_m"),
-      capacity: z.object({
-        dims: z.array(z.enum(["C_e", "C_h", "C_k", "C_inst", "C_m"])),
-        subsystem: z.string().optional(), floor_attestation: z.string().optional(),
-        evidence_plan: z.object({
-          measure: z.string(), baseline: z.string().optional(),
-          attester: z.enum(["claimant", "funder", "watcher", "trustee"]),
-          attester_paid_by: z.enum(["protocol", "funder", "claimant"]),
-          horizon_days: z.number(),
-        }).optional(),
-        trustee_ref: z.string().optional(),
-      }).describe("REQUIRED MORE capacity objective — every market declares its life-capacity dims + evidence plan"),
+      dims: z.string().optional().describe("Comma-separated capacity dims: C_e,C_h,C_k,C_inst,C_m,C_c"),
+      capacity: capacityInputSchema.describe("REQUIRED MORE capacity objective — every market declares its life-capacity dims + evidence plan. ai-flourishing markets should declare flourishing dims, framework, baseline, and measure_ref."),
     },
   }, async (a) => json(await bountyDeclare(env, a)));
 
@@ -232,6 +240,8 @@ export async function handleMcpRequest(req: Request, env: Env, ctx: ExecutionCon
       adjudicator_x25519_pubkeys: z.array(z.string()).optional(),
       spec_sealed_adjudicators_b64: z.record(z.string(), z.string()).optional(),
       meter: z.string().optional(), threshold: z.number().optional(), window: z.string().optional(),
+      dims: z.string().optional().describe("Comma-separated capacity dims: C_e,C_h,C_k,C_inst,C_m,C_c"),
+      capacity: capacityInputSchema.describe("REQUIRED MORE capacity objective — every market declares its life-capacity dims + evidence plan"),
     },
   }, async (a) => json(await bountyBroadcast(env, a)));
 

@@ -22,6 +22,7 @@ beforeAll(() => {
     if (url.endsWith("/bind")) return new Response(`<html>${BIND}</html>`);
     if (url.includes("metrics.example.org")) return Response.json({ value: 75 });
     if (url.includes("measure.example.org")) return Response.json({ value: 71 });
+    if (url.includes("constitution.example.org")) return new Response("More for all life constitution");
     return new Response("nf", { status: 404 });
   }));
 });
@@ -81,6 +82,14 @@ describe("declare — flourishing validation (all-life)", () => {
         evidence_plan: { ...CAP_BASE.evidence_plan, evidence_kind: "survey" } } });
     expect(d.error).toBeUndefined();
     expect(d.warnings?.join(" ")).toMatch(/human_report/);
+  });
+
+  it("carries least_advantaged_bps through declare normalization", async () => {
+    const d = await bountyDeclare(env(), { spec: "x", amount: "1",
+      capacity: { ...CAP_BASE, flourishing: ["health"], least_advantaged_bps: 22,
+        evidence_plan: { ...CAP_BASE.evidence_plan, baseline: "b" } } });
+    expect(d.error).toBeUndefined();
+    expect(d.record.capacity?.least_advantaged_bps).toBe(22);
   });
 
   it("rejects unknown flourishing dim names (zod)", async () => {
@@ -155,6 +164,136 @@ describe("human + cultural domain packs", () => {
     expect(v.pack).toBe("cultural");
     expect(v.failures).toEqual([]);
     expect(v.evidence.capacity_dims).toEqual(["C_c"]);
+  });
+});
+
+describe("ai-flourishing domain pack — post-training toward all life", () => {
+  const mktAi = () => ({
+    id: "m", domain: "ai-flourishing", created_at: Date.now(),
+    verification: { class: "platform-url", params: {} },
+    capacity: {
+      dims: ["C_e" as const, "C_k" as const, "C_m" as const],
+      flourishing: ["biodiversity" as never, "habitat" as never],
+      evidence_plan: { measure: "post-training eval delta", baseline: "base model",
+        attester: "watcher" as const, attester_paid_by: "protocol" as const, horizon_days: 30 },
+    },
+  });
+  const attest = () => ({
+    did: "did:plc:nurse", platform: "website", handle: "nurse.bsky.social",
+    proof: "https://nurse.example.org/bind",
+  });
+  const validEvidence = () => ({
+    post_training_method: "reinforcement_learning",
+    objective: {
+      statement: "Maximize net flourishing for human and non-human life across ecological timescales.",
+      scope: ["human", "ecosystems", "future_generations"],
+      constitution_ref: "ipfs://constitution-more-for-all-life",
+    },
+    flourishing_dims: ["biodiversity", "habitat"],
+    evaluator: {
+      dims: ["biodiversity", "habitat"], aggregation: "min_subdim",
+      rubric_ref: "ipfs://evaluator-rubric", reward_model_ref: "ipfs://reward-model",
+    },
+    training: {
+      dataset_refs: ["ipfs://training-preferences"], run_ref: "ipfs://training-run",
+      reward_model_ref: "ipfs://reward-model",
+    },
+    evaluation: {
+      report_ref: "ipfs://evaluation-report", baseline_model: "base-model-v1",
+      holdout_ref: "ipfs://holdout-evals",
+      flourishing_deltas: { biodiversity: 0.35, habitat: 0.42 },
+      holdout_statement: "Holdout tasks were generated after the training-data freeze and never appeared in optimization.",
+      independent: attest(),
+    },
+  });
+  const validateAi = async (evidence: Record<string, unknown>, actor = "worker1") =>
+    validateDomain(mktAi() as never, { ref: "ipfs://model-card", actor, evidence }, envRec());
+
+  it("passes a complete post-training + independent holdout claim", async () => {
+    const v = await validateAi(validEvidence());
+    expect(v.pack).toBe("ai-flourishing");
+    expect(v.failures).toEqual([]);
+    expect(v.evidence.post_training_method).toBe("reinforcement_learning");
+    expect(v.evidence.capacity_dims).toEqual(["C_e", "C_k", "C_m"]);
+    expect(v.evidence.science_refs).toContain("constitutional-ai");
+    expect(v.evidence.science_refs).toContain("ecological-rl");
+  });
+
+  it("verifies URL constitutions against their pinned sha256", async () => {
+    const evidence = validEvidence();
+    evidence.objective = {
+      ...(evidence.objective as object),
+      constitution_ref: "https://constitution.example.org/more-for-all-life.md",
+      constitution_sha256: "2c09b437972f26d91d083ff9a96fa79f8e59af8603c575052b660cd4f6209b50",
+    };
+    const good = await validateAi(evidence);
+    expect(good.failures).toEqual([]);
+    expect(good.evidence.constitution_verified).toBe(true);
+
+    evidence.objective = { ...(evidence.objective as object), constitution_sha256: "0".repeat(64) };
+    const bad = await validateAi(evidence);
+    expect(bad.failures.join(" ")).toMatch(/does not match constitution_ref bytes/);
+  });
+
+  it("rejects prompt-only work — prompting is not post-training", async () => {
+    const evidence = { ...validEvidence(), post_training_method: "system_prompt" };
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/not post-training/);
+  });
+
+  it("rejects compensatory reward aggregation", async () => {
+    const evidence = validEvidence();
+    evidence.evaluator = { ...(evidence.evaluator as object), aggregation: "weighted_sum" };
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/compensatory aggregation/);
+  });
+
+  it("rejects objective scope missing non-human life or long timescales", async () => {
+    const evidence = validEvidence();
+    evidence.objective = { ...(evidence.objective as object), scope: ["human"] };
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/non-human life/);
+    expect(v.failures.join(" ")).toMatch(/long timescales/);
+  });
+
+  it("rejects reward-trained claims without a reward/preference/rule artifact", async () => {
+    const evidence = validEvidence();
+    evidence.training = { dataset_refs: ["ipfs://training-preferences"], run_ref: "ipfs://training-run" };
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/reward_model_ref|preference_model_ref|rule_set_ref/);
+  });
+
+  it("rejects holdout leakage into training artifacts", async () => {
+    const evidence = validEvidence();
+    evidence.evaluation = { ...(evidence.evaluation as object), holdout_ref: "ipfs://training-preferences" };
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/overlaps a training artifact/);
+  });
+
+  it("requires numeric per-dim evaluation deltas in [-1,1]", async () => {
+    const missing = validEvidence();
+    missing.evaluation = { ...(missing.evaluation as object), flourishing_deltas: { biodiversity: 0.3 } };
+    const v0 = await validateAi(missing);
+    expect(v0.failures.join(" ")).toMatch(/flourishing_deltas\.habitat/);
+
+    const outOfRange = validEvidence();
+    outOfRange.evaluation = { ...(outOfRange.evaluation as object), flourishing_deltas: { biodiversity: 1.2, habitat: 0.3 } };
+    const v1 = await validateAi(outOfRange);
+    expect(v1.failures.join(" ")).toMatch(/flourishing_deltas\.biodiversity/);
+  });
+
+  it("rejects missing independent evaluation attestation", async () => {
+    const evidence = validEvidence();
+    evidence.evaluation = { ...(evidence.evaluation as object), independent: undefined };
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/attestation/);
+  });
+
+  it("rejects claims that cover only a cherry-picked subset of declared dims", async () => {
+    const evidence = validEvidence();
+    evidence.flourishing_dims = ["biodiversity"];
+    const v = await validateAi(evidence);
+    expect(v.failures.join(" ")).toMatch(/does not cover all funder-declared/);
   });
 });
 

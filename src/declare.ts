@@ -93,6 +93,7 @@ const evidenceKindSchema = z.enum(["trace", "metric", "attestation", "survey", "
 const capacityExtraSchema = z.object({
   flourishing: z.array(flourishingDimSchema).max(16).optional(),
   framework: z.string().trim().min(1).max(64).optional(),
+  least_advantaged_bps: z.number().min(10).max(25).optional(),
   evidence_plan: z.object({
     measure_ref: z.url({ protocol: /^https$/ }).optional(),
     evidence_kind: evidenceKindSchema.optional(),
@@ -157,6 +158,7 @@ function normalizeCapacity(a: DeclareArgs): { cap?: CapacityTag; warns?: string[
     ...(a.capacity?.floor_attestation ? { floor_attestation: a.capacity.floor_attestation } : {}),
     ...(flourishing.length ? { flourishing } : {}),
     ...(extra.data.framework ? { framework: extra.data.framework } : {}),
+    ...(extra.data.least_advantaged_bps != null ? { least_advantaged_bps: extra.data.least_advantaged_bps } : {}),
     evidence_plan: {
       measure: plan.measure.trim(),
       ...(plan.baseline ? { baseline: plan.baseline } : {}),

@@ -110,8 +110,15 @@ function copyMd(srcRel, destRel) {
     src.replace(/^<!-- CANONICAL[^>]*-->\n*/m, ""));
 }
 
-copyMd(".agents/skills/widespread/SKILL.md", "widespread-skills/skills/widespread/SKILL.md");
-copyMd(".agents/skills/widespread/SKILL.md", "widespread-mcp/skills/widespread/SKILL.md");
+for (const dest of [
+  "widespread-skills/skills/widespread/SKILL.md",
+  "widespread-skills/.devin/skills/widespread/SKILL.md",
+  "widespread-skills/.codeium/skills/widespread/SKILL.md",
+  "widespread-skills/.kiro/skills/widespread/SKILL.md",
+  "widespread-mcp/skills/widespread/SKILL.md",
+  "widespread-mcp/.devin/skills/widespread/SKILL.md",
+  "widespread-mcp/.agents/skills/widespread/SKILL.md",
+]) copyMd(".agents/skills/widespread/SKILL.md", dest);
 copy("widespread-discovery/src/core.mjs", "watcher-web/core.mjs");
 copy("widespread-discovery/src/proto.mjs", "watcher-web/proto.mjs");
 await nostrBundle("watcher-web/nostr.bundle.js");

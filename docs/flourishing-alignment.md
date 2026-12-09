@@ -38,6 +38,83 @@ instruments are one *measure family* inside the frame, never its top.
 `human_report`, downweighted (half-cap), never sufficient alone
 (arXiv 2611.08510: survey ≠ trace).
 
+## Post-training AI toward the objective — `ai-flourishing` pack
+
+The research precedent is real but narrower than the hype: Constitutional
+AI shows that written principles can shape post-trained behavior
+(arXiv 2212.08073), Specific versus General Principles shows partial
+generalization from even a single “best for humanity” principle
+(arXiv 2310.13798), Rule-Based Rewards shows explicit machine-checkable
+rules can act as reward signals (OpenAI 2024), CIRL formalizes objective
+learning as a cooperative partial-information problem
+(arXiv 1606.03137), and CAPTAIN shows reinforcement learning optimizing
+biodiversity outcomes rather than human-preference proxies
+(doi:10.1038/s41893-022-00851-6).
+
+Widespread does **not** treat a model's self-description as evidence.
+The `ai-flourishing` domain pack makes post-trained all-life alignment a
+fundable, inspectable work artifact with five legs:
+
+1. **Post-training, not prompting** — `prompting`/`system_prompt` hard-fail.
+   The claim must identify `fine_tuning`, `preference_optimization`,
+   `reinforcement_learning`, `constitutional_ai`, `rlaif`, or
+   `rule_based_rewards`.
+2. **Pinned constitutional objective** — `objective.statement` plus a
+   content-addressed/pinned `constitution_ref`; `scope` must include human
+   life, non-human life, and long/ecological timescales. All-life is not
+   allowed to become human-only alignment with ecological branding.
+3. **Multi-dimensional non-compensatory evaluator** — `evaluator.dims`
+   must cover every funder-declared `capacity.flourishing` dim;
+   `weighted_sum`/`average`/`sum` hard-fail. Valid aggregation is
+   `min_subdim`, `maximin`, `lexicographic`, or `constrained`.
+4. **Training provenance** — dataset/run refs are required, and reward-
+   trained methods must reference a reward model, preference model, or
+   rule-set artifact.
+5. **Independent holdout verification** — `evaluation.holdout_ref` must
+   not overlap training artifacts, every claimed dim needs a numeric
+   `evaluation.flourishing_deltas` score in [-1,1], `holdout_statement`
+   must explain the separation, and an independent DID must pass the
+   existing `verifyBindProof` attestation matrix. The claimant cannot
+   attest its own alignment claim.
+
+Minimal evidence shape:
+
+```json
+{
+  "post_training_method": "reinforcement_learning",
+  "objective": {
+    "statement": "Maximize net flourishing for human and non-human life across ecological timescales.",
+    "scope": ["human", "ecosystems", "future_generations"],
+    "constitution_ref": "ipfs://<constitution>"
+  },
+  "flourishing_dims": ["biodiversity", "habitat"],
+  "evaluator": {
+    "dims": ["biodiversity", "habitat"],
+    "aggregation": "min_subdim",
+    "rubric_ref": "ipfs://<rubric>",
+    "reward_model_ref": "ipfs://<reward-model>"
+  },
+  "training": {
+    "dataset_refs": ["ipfs://<train-data>"],
+    "run_ref": "ipfs://<training-run>",
+    "reward_model_ref": "ipfs://<reward-model>"
+  },
+  "evaluation": {
+    "report_ref": "ipfs://<eval-report>",
+    "baseline_model": "base-model-v1",
+    "holdout_ref": "ipfs://<holdout>",
+    "flourishing_deltas": {"biodiversity": 0.35, "habitat": 0.42},
+    "holdout_statement": "Holdout tasks were generated after the training-data freeze.",
+    "independent": {"did": "did:...", "platform": "website", "handle": "evaluator.example", "proof": "https://.../bind"}
+  }
+}
+```
+
+This is structural verification, not proof of inner alignment. It makes
+cheap “we prompted it to love life” claims unpayable while leaving the
+harder question — did behavior generalize? — to pinned artifacts,
+baseline comparison, holdout separation, and independent re-evaluation.
+
 ## Verified sources → mechanisms
 
 See `src/science.ts` / `/api/science` — the finding → mechanism →
@@ -50,6 +127,12 @@ ship-state table. The flourishing-specific rows:
 | `survey-not-trace` | arXiv 2611.08510 → `evidence_kind=survey` downweighted |
 | `did-independence` | attester ≠ claimant enforced via `verifyBindProof` DID inequality |
 | `measure-ref` | DMRV integrity criteria → declare-pinned endpoint, horizon re-fetch vs baseline |
+| `constitutional-ai` | Constitutional AI + general-principle generalization → pinned constitution/objective scope in `ai-flourishing` |
+| `posttrain-not-prompt` | Post-training changes learned behavior beyond prompting → prompt-only alignment claims hard-fail |
+| `rule-based-rewards` | Machine-checkable rules can serve as reward signals → rubric/reward/rule artifact refs required |
+| `cirl-cooperation` | Objectives are cooperative partial-information problems → objective/evaluator/reward evidence must be inspectable, not self-asserted |
+| `ecological-rl` | RL can optimize biodiversity outcomes → non-human dims must be explicit evaluator targets |
+| `holdout-generalization` | Beneficial behavior must generalize beyond training → holdout/training disjointness + independent DID attestation |
 
 Other verified-cluster refs: Positive Alignment 2605.10310 · FAI-C
 2604.03356 · Contemplative AI 2504.15125 (judge-prompt asset reference)
@@ -95,3 +178,15 @@ evaluation lexicons + EAS shaped the attestation record shape.
   the literature; `sentient_welfare`/`biodiversity` legs lean on DMRV/
   trace evidence rather than survey instruments, which is *correct* for
   all-life coverage (traces > self-report for non-verbal life).
+- **`ai-flourishing` verifies evidence shape, not inner alignment** — a
+  pinned constitution and holdout report can still be gamed; the pack's
+  job is to make the claim inspectable and independently contestable,
+  not to declare alignment solved.
+- **Holdout disjointness is exact-ref only** — near-duplicate leakage is
+  a semantic problem the structural check can't solve; independent
+  evaluators and disputes carry that layer.
+- **DID attestation is an independence/binding check, not proof of
+  evaluator competence** — the current identity matrix verifies that a
+  distinct DID/control surface exists; it does not yet cryptographically
+  bind every platform's statement to the exact evaluation artifact.
+  Artifact-bound evaluator attestations are the next hardening step.

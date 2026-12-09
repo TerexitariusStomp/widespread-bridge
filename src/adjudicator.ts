@@ -217,11 +217,13 @@ function extractJson(text: string): Record<string, unknown> | null {
  * missing output fails closed to reject so money never moves without a
  * verdict the service can show.
  */
-/** NEAR AI Cloud signed inference — OpenAI-compatible chat with
- * `signature_kind: "provider_tee"`: the model's TEE signs the exact
- * request+response bytes; GET /v1/signature/<chat_id> returns the proof.
- * Verifying that signature ties the verdict to TEE-executed inference —
- * an operator can't fake which model ran or what it said. */
+/** NEAR AI Cloud signed-inference metadata — OpenAI-compatible chat with
+ * `signature_kind: "provider_tee"`. NEAR's verification recipe requires
+ * retaining and hashing the exact request/response bytes, then checking the
+ * returned signature against attestation evidence. This path currently stores
+ * the signature object/id but not enough exact bytes for full independent
+ * verification, so downstream readers must treat it as signed-inference
+ * metadata, not completed hardware-attestation proof. */
 async function nearAiCall(env: Env, input: AdjudicatorInput, prompt?: string): Promise<{
   raw: string; model: string; signature_id?: string; tee_signature?: unknown;
   logprobs?: { token: string; logprob: number; top_logprobs?: { token: string; logprob: number }[] }[];

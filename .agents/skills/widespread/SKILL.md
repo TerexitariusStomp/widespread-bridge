@@ -56,11 +56,17 @@ intent URLs for every platform — one escrow, N surfaces, one payout.
 
 **Capacity is REQUIRED on every declare** (MORE objective layer): pass
 `capacity: {dims: ["C_k", ...], evidence_plan: {measure, horizon_days}}`
-— dims ∈ C_e|C_h|C_k|C_inst|C_m, or the `dims:"C_k,C_h"` shorthand.
+— dims ∈ C_e|C_h|C_k|C_inst|C_m|C_c, or the `dims:"C_k,C_h"` shorthand.
 `evidence_plan.attester`/`attester_paid_by` default to the unbiased
 `watcher`/`protocol`. Domains `ecological` and `knowledge` unlock the
-DMRV/scholarly evidence packs. Post-settlement, `wide_outcome` submits
-post-horizon outcome evidence (tranche 2) or files disputes.
+DMRV/scholarly evidence packs; `human`/`cultural` cover DID-attested
+flourishing artifacts. Domain `ai-flourishing` covers post-trained AI
+alignment work: prompt-only claims fail; claims need a pinned all-life
+constitutional objective, complete flourishing-dim evaluator coverage,
+non-compensatory aggregation (`min_subdim`/`maximin`/`lexicographic`/
+`constrained`), training/reward artifacts, and independently DID-attested
+holdout evaluation. Post-settlement, `wide_outcome` submits post-horizon
+outcome evidence (tranche 2) or files disputes.
 
 ## Media bounties
 
