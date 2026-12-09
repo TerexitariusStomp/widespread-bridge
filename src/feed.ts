@@ -105,6 +105,7 @@ async function pollNearChain(env: Env): Promise<FeedRecord[]> {
       title: m.spec.slice(0, 140) || `market ${m.marketId}`,
       spec: m.spec,
       amount: near.toFixed(4), currency: "NEAR", est_usd: estUsd(near.toFixed(4), "NEAR"),
+      funding: "escrowed",
       escrow: {
         state: "locked",
         proof: `near:${acct}/${m.marketId}`,
@@ -136,6 +137,7 @@ async function pollKvRegistry(env: Env): Promise<FeedRecord[]> {
     title: b.spec ? b.spec.slice(0, 140) : `bounty on ${b.repo}`,
     spec: b.spec || undefined,
     amount: b.amount, currency: b.currency, est_usd: estUsd(b.amount, b.currency),
+    funding: "escrowed" as const,
     escrow: { state: "locked", proof: `kv:bounty:${b.repo}` },
     payout: { rails: ["near"], note: b.receiver_account ? `near:${b.receiver_account}` : undefined },
     verification: { required: "bridge-adjudicator+near-release" },
