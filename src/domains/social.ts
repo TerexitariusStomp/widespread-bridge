@@ -2,6 +2,7 @@
 // APIs; each pack runs resolve → bind-identity → prove-work → bind-spec.
 // Strong: bluesky/mastodon/nostr/x. Medium: youtube. Weak: generic og.
 import type { DomainPack, ValidateFn } from "./types";
+import { netFail } from "./types";
 
 const sha = async (s: string) => {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -350,8 +351,13 @@ const validateYoutube: ValidateFn = async ({ market, claim }, ctx) => {
 const validatePlatformUrl: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const r = await ctx.fetch(claim.ref, { headers: { "user-agent": "Mozilla/5.0 (compatible; widespread-verify)" } }).catch(() => null);
-  const html = (await r?.text().catch(() => "")) ?? "";
-  if (!html) return { failures: ["resolve: url unreachable"], evidence: ev };
+  // fetch threw or upstream 5xx → infra failure (retryable), never a
+  // verdict on the work; affirmative responses with empty/gated bodies
+  // stay content-class evidence problems.
+  if (!r) return { failures: [netFail(`${claim.ref.slice(0, 100)} unreachable — fetch failed (network/timeout)`)], evidence: ev };
+  if (r.status >= 500) return { failures: [netFail(`${claim.ref.slice(0, 100)} unreachable — upstream ${r.status}`)], evidence: ev };
+  const html = (await r.text().catch(() => "")) ?? "";
+  if (!html) return { failures: [`resolve: url returned no readable content (HTTP ${r.status})`], evidence: ev };
   const og = (p: string) => html.match(new RegExp(`<meta[^>]+(?:property|name)=["'](?:og:)?${p}["'][^>]+content=["']([^"']+)`, "i"))?.[1];
   const text = [og("title"), og("description")].filter(Boolean).join(" ");
   const linkedin = /linkedin\.com/.test(claim.ref);
