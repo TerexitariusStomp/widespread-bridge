@@ -436,11 +436,13 @@ impl Root {
             .and_then(|d| if d.is_null() { None } else { Some(id_of(d)) })
             .map(|d| env::block_timestamp() > d.parse::<u64>().unwrap_or(u64::MAX))
             .unwrap_or(false);
-        if !expired {
-            let open = vobj(&m, "disputes").values()
-                .any(|d| vs(d, "status") == Some("open"));
-            assert!(!open, "open dispute freezes refund");
-        }
+        // An open dispute freezes refund REGARDLESS of expiry — otherwise an
+        // expired refund would strand the dispute unresolvable (ruling requires
+        // status "open") with the funds already gone. The arbitrator's "refund"
+        // ruling is the expiry-independent refund path.
+        let open = vobj(&m, "disputes").values()
+            .any(|d| vs(d, "status") == Some("open"));
+        assert!(!open, "open dispute freezes refund");
         let payer = vstr(&m, "payer");
         let no_pending = self.first_pending(&marketId).is_none();
         assert!(

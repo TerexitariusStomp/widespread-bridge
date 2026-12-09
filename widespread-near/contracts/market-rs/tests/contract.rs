@@ -243,3 +243,46 @@ async fn live_state_reads_through_rust_binary() {
 
 // helpers that need explicit deps
 use sha2::Digest;
+
+#[tokio::test]
+async fn expired_refund_frozen_by_open_dispute() {
+    let (_w, c, user) = sandbox().await;
+    // deadline "1" ns is trivially expired at any sandbox block timestamp.
+    let mid = make_market(&user, &c, json!({"deadline": "1"})).await;
+    let cid = ship(&user, &c, &mid, "h1").await;
+    call(&user, &c, "dispute",
+        json!({"marketId": mid, "claimId": cid, "evidenceCid": "ipfs://e"}),
+        NEAR / 10).await;
+    // expired + open dispute → refund must revert; otherwise the dispute
+    // would be stranded unresolvable with the funds already gone.
+    let rf = user
+        .call(c.id(), "refund")
+        .args_json(json!({"marketId": mid}))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await
+        .unwrap();
+    assert!(rf.is_failure(), "expired refund must freeze on open dispute");
+    // arbitration is still possible — market never left "open".
+    let ruled = c.as_account()
+        .call(c.id(), "resolveDispute")
+        .args_json(json!({"marketId": mid, "claimId": cid, "ruling": "refund"}))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await
+        .unwrap();
+    assert!(ruled.is_success(), "arbitrator refund ruling must resolve");
+    let m: Value = view(&c, "getMarket", json!({"marketId": mid})).await;
+    assert_eq!(m["status"], "refunded");
+    assert_eq!(m["arbitrated"], json!(true));
+}
+
+#[tokio::test]
+async fn expired_refund_works_without_dispute() {
+    let (_w, c, user) = sandbox().await;
+    let mid = make_market(&user, &c, json!({"deadline": "1"})).await;
+    let rf = call(&user, &c, "refund", json!({"marketId": mid}), 0).await;
+    assert_eq!(rf["status"], "expired");
+    let m: Value = view(&c, "getMarket", json!({"marketId": mid})).await;
+    assert_eq!(m["status"], "expired");
+}

@@ -268,6 +268,54 @@ fn dispute_slash_and_dismiss_paths() {
     assert_eq!(o["slashes"], json!(1));
 }
 
+
+#[test]
+fn expired_refund_frozen_by_open_dispute() {
+    let e = env();
+    for p in [payer(), user2()] { fund(&e, p, 3 * BOUNTY); }
+    // deadline "1" ns is trivially expired at any canister time.
+    let mid = call(&e, payer(), "createMarket", encode_args((
+        pay(BOUNTY),
+        Some("sha256:t".to_string()), Some("test".to_string()),
+        Some("1".to_string()), None::<String>, None::<String>, None::<String>,
+        None::<String>, None::<i64>, None::<String>,
+        Some(1i64), None::<Vec<String>>, None::<String>, None::<String>,
+        Some(false),
+    )).unwrap());
+    let cid = ship(&e, user2(), &mid, "h1");
+    call(&e, user2(), "dispute", encode_args((
+        pay(DISPUTE_BOND), mid.clone(), Some(cid.clone()), Some("ipfs://e".to_string()),
+    )).unwrap());
+    // expired + open dispute → refund must reject; otherwise the dispute
+    // would be stranded unresolvable with the funds already gone.
+    call_expect_fail(&e, payer(), "refund", encode_one(mid.clone()).unwrap());
+    // arbitration is still possible — market never left "open".
+    call(&e, controller(), "resolveDispute", encode_args((
+        mid.clone(), Some(cid), "refund".to_string(),
+    )).unwrap());
+    let m = view(&e, "getMarket", encode_one(mid.clone()).unwrap());
+    assert_eq!(m["status"], "refunded");
+    assert_eq!(m["arbitrated"], json!(true));
+}
+
+#[test]
+fn expired_refund_works_without_dispute() {
+    let e = env();
+    fund(&e, payer(), 3 * BOUNTY);
+    let mid = call(&e, payer(), "createMarket", encode_args((
+        pay(BOUNTY),
+        Some("sha256:t".to_string()), Some("test".to_string()),
+        Some("1".to_string()), None::<String>, None::<String>, None::<String>,
+        None::<String>, None::<i64>, None::<String>,
+        Some(1i64), None::<Vec<String>>, None::<String>, None::<String>,
+        Some(false),
+    )).unwrap());
+    let rf = call_json(&e, payer(), "refund", encode_one(mid.clone()).unwrap());
+    assert_eq!(rf["status"], "expired");
+    let m = view(&e, "getMarket", encode_one(mid).unwrap());
+    assert_eq!(m["status"], "expired");
+}
+
 // ---- temporal / recurring commitments (LCP port) ----
 
 const TRANCHE: u128 = 10_000_000;
