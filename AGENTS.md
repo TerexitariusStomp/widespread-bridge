@@ -51,6 +51,14 @@ hard-fails; pinned constitution, complete dim coverage, non-compensatory
 evaluator, reward/training artifacts, independent holdout attestation).
 Canister seed `human-flourishing`; `/api/science` serves the finding→mechanism table.
 
+## NEAR contract build/test
+
+System cargo is 1.75 (too old for lockfile v4) — use `cargo +stable` or
+`rustup run stable cargo` in `widespread-near/contracts/market-rs`.
+Sandbox tests need `widespread_market.opt.wasm` (wasm-opt via
+`npm run build` in widespread-near); unoptimized wasm works locally.
+Rust toolchain 1.100 handles both market-rs and widespread-icp.
+
 ## Verify
 
 `npm test` — worker suite (416 tests). Public endpoints verified post-deploy.
