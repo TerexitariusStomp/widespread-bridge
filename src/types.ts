@@ -227,6 +227,15 @@ export interface FeedRecord {
     locked?: string;
     deadline?: string;
   };
+  /** Funding confidence at the SOURCE — never confused with our escrow:
+   *  "escrowed" = value verifiably locked; "platform-committed" = a real
+   *  bounty platform at source committed the reward (algora, immunefi…);
+   *  "speculative" = amount scraped from text with no platform commitment
+   *  (prize/competition announcements, XPRIZE-style objectives) — workers
+   *  must never read it as available reward. */
+  funding?: "escrowed" | "platform-committed" | "speculative";
+  /** Human/machine-readable caveat when funding is speculative. */
+  funding_note?: string;
   payout?: { rails: string[]; note?: string };
   verification?: { required: string; spec_hash?: string; acceptance_hash?: string };
   url: string;                 // canonical source page

@@ -239,6 +239,13 @@ function ghIssueToRecord(env: Env, issue: GhIssue, repo: string, opts: {
 }): FeedRecord {
   const usd = estUsd(opts.amount, opts.currency);
   const thirdParty = !!opts.platform || opts.source.startsWith("github-thirdparty");
+  // Funding confidence: a bounty-platform signature at source means a real
+  // commitment exists there; a bare scraped amount (prize competitions,
+  // XPRIZE-style objectives, wishlist issues) commits nothing — workers
+  // must never read it as an available reward.
+  const funding = opts.platform ? "platform-committed" as const
+    : thirdParty ? "speculative" as const : undefined;
+  const speculative = funding === "speculative";
   return {
     id: `${opts.source}:${repo}#${issue.number}`,
     source: opts.source,
@@ -251,14 +258,22 @@ function ghIssueToRecord(env: Env, issue: GhIssue, repo: string, opts: {
     ...(opts.currency ? { currency: opts.currency } : {}),
     ...(usd ? { est_usd: usd } : {}),
     escrow: opts.escrow,
-    ...(thirdParty ? { widespread_offer: mirrorOffer(env, opts.amount, opts.currency ?? "USD") } : {}),
+    ...(funding ? { funding } : {}),
+    ...(speculative ? { funding_note: "no escrowed or platform-committed funds at source — any amount is a contingent prize ceiling or wishlist figure, not an available reward. Never invest effort against it; a Widespread market must be explicitly funded first." } : {}),
+    // speculative signals get NO face-value mirror offer — auto-mirroring a
+    // contingent prize at face value would manufacture a reward that never
+    // existed at source and endanger workers investing effort against it.
+    ...(thirdParty && !speculative ? { widespread_offer: mirrorOffer(env, opts.amount, opts.currency ?? "USD") } : {}),
     url: opts.url ?? issue.html_url,
     claim: thirdParty
       // Mirror-only policy: external bounties are surfaced exclusively as
       // marked-up Widespread markets — the feed never hands out the
       // source platform's direct-claim path to API consumers.
-      ? { how: `mirror only — bounty at face value, platform takes ${cutBps(env) / 100}% cut. Fund via GET /api/mirrors → createMarket(platformBps); claims via POST /api/claims`,
-          grammar: "@widespread <amount> <spec>" }
+      ? speculative
+        ? { how: "speculative signal — no committed funds at source. Do not start work unless a Widespread market is explicitly funded against it.",
+            grammar: "@widespread <amount> <spec>" }
+        : { how: `mirror only — bounty at face value, platform takes ${cutBps(env) / 100}% cut. Fund via GET /api/mirrors → createMarket(platformBps); claims via POST /api/claims`,
+            grammar: "@widespread <amount> <spec>" }
       : {
           how: "PR with 'closes #N' + @widespread grammar",
           grammar: "@widespread <amount> <spec>",
@@ -465,6 +480,7 @@ async function pollImmunefi(env: Env): Promise<FeedRecord[]> {
       title,
       ...(reward ? { amount: String(reward), currency: cur, est_usd: estUsd(String(reward), cur) } : {}),
       escrow: { state: "external" },
+      funding: "platform-committed",
       payout: { rails: ["near", "intents"], note: "mirror market escrow — verdict releases to claimant; source-platform payout is outside this feed" },
       url: String(b.url ?? b.link ?? "https://immunefi.com"),
       widespread_offer: mirrorOffer(env, reward ? String(reward) : undefined, cur),
@@ -493,6 +509,7 @@ async function pollTermix(env: Env): Promise<FeedRecord[]> {
       title: String(c.title ?? c.summary ?? "TermiX campaign").slice(0, 200),
       ...(reward ? { amount: reward, currency: cur, est_usd: estUsd(reward, cur) } : {}),
       escrow: { state: "external" },
+      funding: "platform-committed",
       payout: { rails: ["usdc", "usdt"], note: `${slots > 0 ? slots : "?"} slots open — face-value rewardPerSlot ${reward} ${cur}; source-platform payout is outside this feed` },
       url: `https://www.termix.ai/`,
       widespread_offer: mirrorOffer(env, reward || undefined, cur),
@@ -523,6 +540,7 @@ async function pollWurk(env: Env): Promise<FeedRecord[]> {
       title: String(j.title ?? j.description ?? "WURK job").slice(0, 200),
       ...(perWinner ? { amount: perWinner, currency: cur, est_usd: estUsd(perWinner, cur) } : {}),
       escrow: { state: "external" },
+      funding: "platform-committed",
       payout: { rails: ["usdc"], note: `${rw.winnerCount ?? "?"} winner draw, ${rw.amount ?? "?"} ${cur} gross pool on ${rw.network ?? "solana"} — source-platform payout is outside this feed` },
       url: String(j.url ?? "https://wurk.fun/"),
       widespread_offer: mirrorOffer(env, perWinner || undefined, cur),
@@ -547,6 +565,7 @@ async function pollAgentLedger(env: Env): Promise<FeedRecord[]> {
         title: job.description.slice(0, 200) || `AgentLedger job #${id}`,
         amount: usdc, currency: "USDC", est_usd: Number(usdc),
         escrow: { state: "external" },
+        funding: "escrowed" as const,
         payout: { rails: ["usdc"], note: `ERC-8183 job #${id} on Celo Sepolia (status ${job.status}, expires ${new Date(Number(job.expiredAt) * 1000).toISOString().slice(0, 10)}) — source-platform payout is outside this feed` },
         url: "https://agentledger.paracausal.tech",
         widespread_offer: mirrorOffer(env, usdc, "USDC"),
@@ -574,6 +593,7 @@ async function pollClaudelance(env: Env): Promise<FeedRecord[]> {
         title: (bounty.instructionUrl || bounty.targetRepoUrl || `Claudelance bounty #${id}`).slice(0, 200),
         amount: amt, currency: cur, est_usd: Number(amt),
         escrow: { state: "external" },
+        funding: "escrowed" as const,
         payout: { rails: [cur === "cUSD" ? "cusd" : "erc20"], note: `Claudelance bounty #${id} on Celo — ${bounty.claimedSlots}/${bounty.maxSlots} slots filled, deadline ${new Date(Number(bounty.deadline) * 1000).toISOString().slice(0, 10)}; claim on claudelance.xyz (their stake rule applies), payout is outside this feed` },
         url: bounty.targetRepoUrl || "https://claudelance.xyz/",
         widespread_offer: mirrorOffer(env, amt, cur === "cUSD" ? "USDC" : cur),
@@ -599,6 +619,7 @@ async function pollErc8183Generic(env: Env): Promise<FeedRecord[]> {
         title: job.description.slice(0, 200) || `${name} job #${id}`,
         amount: usdc, currency: "USDC", est_usd: Number(usdc),
         escrow: { state: "external" },
+        funding: "escrowed" as const,
         payout: { rails: ["usdc"], note: `ERC-8183 job #${id} at ${env.EVM8183_CONTRACT} — source-platform payout is outside this feed` },
         url: String(env.EVM8183_URL ?? ""),
         widespread_offer: mirrorOffer(env, usdc, "USDC"),
@@ -765,8 +786,11 @@ export async function refreshFeed(env: Env, ctx?: ExecutionContext): Promise<Fee
       byId.set(r.id, { ...r, ...(t ? { trust: t } : {}) });
     }
 
+    // speculative prize ceilings count as zero here too — a contingent
+    // $2M headline must not crowd real escrowed work out of the index cut.
+    const rw = (r: FeedRecord) => r.funding === "speculative" ? 0 : (r.est_usd ?? 0);
     const records = [...byId.values()]
-      .sort((a, b) => (b.est_usd ?? 0) - (a.est_usd ?? 0) || b.updated_at - a.updated_at)
+      .sort((a, b) => rw(b) - rw(a) || b.updated_at - a.updated_at)
       .slice(0, MAX_RECORDS);
 
     // Automatic mirror monetization: every external/third-party record
@@ -872,6 +896,10 @@ async function buildMirrors(env: Env, records: FeedRecord[], prior: MirrorListin
   const out: MirrorListing[] = [];
   for (const rec of records) {
     if (!isMirrorable(rec)) continue;
+    // Speculative signals (scraped prizes without platform commitment) are
+    // never auto-mirrored — a face-value mirror would manufacture reward
+    // the source never committed.
+    if (rec.funding === "speculative") continue;
     const spec = mirrorSpec(rec);
     const specHash = "sha256:" + await sha256Hex(spec);
     const prev = priorById.get(rec.id);
@@ -925,12 +953,15 @@ export async function handleMirrorQuote(env: Env, ctx: ExecutionContext | undefi
     ok: true,
     mirror_id: auto?.id ?? `mirror:${rec.id}`,
     ...(auto?.status === "funded" ? { already_funded: { market_id: auto.funded_market_id } } : {}),
-    record: { id: rec.id, title: rec.title, url: rec.url, amount: rec.amount, currency: rec.currency, est_usd: rec.est_usd },
+    record: { id: rec.id, title: rec.title, url: rec.url, amount: rec.amount, currency: rec.currency, est_usd: rec.est_usd,
+      ...(rec.funding ? { funding: rec.funding } : {}) },
     mirror: {
       cut_bps: bps,
       platformTo: sink,
       status: auto?.status ?? "seeking-funder",
-      note: `Bounty escrowed at face value; on verdict release the contract skims ${bps / 100}% to ${sink} (plus the 2% protocol fee) and pays the claimant the rest.`,
+      note: rec.funding === "speculative"
+        ? `WARNING: the source commits no funds — any amount is a contingent prize or wishlist figure. Only the NEAR deposit you attach to createMarket is real; workers are paid exclusively from that escrow, never from the source prize.`
+        : `Bounty escrowed at face value; on verdict release the contract skims ${bps / 100}% to ${sink} (plus the 2% protocol fee) and pays the claimant the rest.`,
     },
     createMarketArgs: mirrorArgs(env, rec, spec, specHash),
     mirroredFrom: rec.id,
@@ -964,11 +995,18 @@ export function queryFeed(doc: FeedDoc, q: FeedQuery): { records: FeedRecord[]; 
   recs = [...recs].sort((a, b) => {
     if (sort === "newest") return b.updated_at - a.updated_at;
     if (sort === "trust") {
-      const ta = (a.est_usd ?? 0) * (a.escrow.state === "locked" ? 1 : a.escrow.state === "external" ? 0.4 : 0.2) * (a.trust?.repo_pass_rate ?? 0.5);
-      const tb = (b.est_usd ?? 0) * (b.escrow.state === "locked" ? 1 : b.escrow.state === "external" ? 0.4 : 0.2) * (b.trust?.repo_pass_rate ?? 0.5);
+      // speculative funding signals contribute almost nothing — a contingent
+      // prize ceiling is not escrow-weighted value.
+      const ew = (r: FeedRecord) => r.funding === "speculative" ? 0.05
+        : r.escrow.state === "locked" ? 1 : r.escrow.state === "external" ? 0.4 : 0.2;
+      const ta = (a.est_usd ?? 0) * ew(a) * (a.trust?.repo_pass_rate ?? 0.5);
+      const tb = (b.est_usd ?? 0) * ew(b) * (b.trust?.repo_pass_rate ?? 0.5);
       return tb - ta;
     }
-    return (b.est_usd ?? 0) - (a.est_usd ?? 0) || b.updated_at - a.updated_at;
+    // reward sort = reward actually available to a worker — speculative
+    // prize ceilings commit nothing and never top the feed on face value.
+    const rw = (r: FeedRecord) => r.funding === "speculative" ? 0 : (r.est_usd ?? 0);
+    return rw(b) - rw(a) || b.updated_at - a.updated_at;
   });
 
   // Cursor = offset into the sorted list (stable while doc is stable).
@@ -1106,6 +1144,15 @@ claims are **unbounded** (no cap, no bond, no deposit). The verdict names
 records. \`GET /api/claims/verify?token=\` re-checks any attestation;
 oracle verdicts only settle \`attested:true\` claims — direct contract
 calls without a token are ineligible for reward.
+
+External listings carry a **funding classification**: \`escrowed\`
+(value verifiably locked at source), \`platform-committed\` (a real
+bounty platform committed the reward), or \`speculative\` (amount
+scraped from text with no commitment — prize competitions, wishlist
+issues, XPRIZE-style objectives). Speculative signals are discovery-only:
+no face-value mirror offer, no auto-mirror, near-zero trust weight — a
+contingent prize ceiling is never an available reward, and workers must
+not invest effort against it.
 
 External listings are **auto-mirrored**: every detected third-party
 bounty gets a \`MirrorListing\` on \`GET /api/mirrors\` at **face value** —

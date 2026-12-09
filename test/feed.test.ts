@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeAll } from "vitest";
-import { queryFeed, feedRss } from "../src/feed";
+import { queryFeed, feedRss, handleMirrorQuote } from "../src/feed";
+import { fakeEnv, fakeKV } from "./mock";
 import { handleMcpRequest } from "../src/mcp";
 import type { FeedDoc, FeedRecord, Env } from "../src/types";
 
@@ -53,6 +54,28 @@ describe("queryFeed", () => {
       rec({ id: "high", est_usd: 10, escrow: { state: "locked" }, trust: { repo_pass_rate: 0.9 } }),
     ]);
     expect(queryFeed(trusted, { sort: "trust" }).records[0].id).toBe("high");
+  });
+  it("speculative funding never outranks real escrow in trust sort", () => {
+    const xprize = rec({
+      id: "speculative-prize", est_usd: 2_000_000,
+      source: "github-thirdparty:generic", escrow: { state: "external" },
+      funding: "speculative",
+      trust: { repo_pass_rate: 1 },
+    });
+    // same prize size: speculative weights 0.05 vs platform-committed 0.4 —
+    // an 8x deflation for identical face value, so committed listings win.
+    const externalSamePrize = rec({
+      id: "platform-prize", est_usd: 2_000_000,
+      source: "github-thirdparty:algora", escrow: { state: "external" },
+      funding: "platform-committed",
+      trust: { repo_pass_rate: 1 },
+    });
+    const out = queryFeed(doc([xprize, externalSamePrize]), { sort: "trust" });
+    expect(out.records[0].id).toBe("platform-prize");
+    // and the default reward sort never tops the feed on a contingent prize
+    const small = rec({ id: "small-real", est_usd: 40, escrow: { state: "locked" } });
+    const def = queryFeed(doc([xprize, small]), {});
+    expect(def.records[0].id).toBe("small-real");
   });
   it("cursor paginates stably", () => {
     const page1 = queryFeed(doc(records), { limit: 2 });
@@ -127,3 +150,51 @@ describe("handleMcp (SDK Streamable HTTP)", () => {
   });
 });
 
+
+describe("speculative mirror honesty", () => {
+  const specRec = rec({
+    id: "github-thirdparty:generic:NSPG13/agent-bounties#419",
+    source: "github-thirdparty:generic", escrow: { state: "external" },
+    amount: "2000000", currency: "USD", est_usd: 2_000_000,
+    funding: "speculative",
+    title: "XPRIZE competition objective — 0 USDC escrowed at source",
+  });
+
+  it("manual mirror quote on a speculative record warns instead of face-value framing", async () => {
+    const kv = fakeKV({
+      "feed:doc": JSON.stringify({
+        generated_at: Date.now(), sources: {}, records: [specRec], mirrors: [],
+      }),
+    });
+    const env = fakeEnv({ CLAIMS: kv as unknown as Env["CLAIMS"] });
+    const res = await handleMirrorQuote(env, undefined, { record_id: specRec.id });
+    expect(res.status).toBe(201);
+    const body = await res.json() as {
+      record: { funding?: string };
+      mirror: { note: string };
+    };
+    expect(body.record.funding).toBe("speculative");
+    expect(body.mirror.note).toMatch(/WARNING/);
+    expect(body.mirror.note).toMatch(/contingent prize|commits no funds/i);
+    expect(body.mirror.note).not.toMatch(/^Bounty escrowed at face value/);
+  });
+
+  it("platform-committed records keep the face-value mirror framing", async () => {
+    const committed = rec({
+      id: "github-thirdparty:algora:o/r#1",
+      source: "github-thirdparty:algora", escrow: { state: "external" },
+      amount: "500", currency: "USD", est_usd: 500,
+      funding: "platform-committed",
+    });
+    const kv = fakeKV({
+      "feed:doc": JSON.stringify({
+        generated_at: Date.now(), sources: {}, records: [committed], mirrors: [],
+      }),
+    });
+    const env = fakeEnv({ CLAIMS: kv as unknown as Env["CLAIMS"] });
+    const res = await handleMirrorQuote(env, undefined, { record_id: committed.id });
+    const body = await res.json() as { mirror: { note: string } };
+    expect(body.mirror.note).toMatch(/face value/);
+    expect(body.mirror.note).not.toMatch(/WARNING/);
+  });
+});
