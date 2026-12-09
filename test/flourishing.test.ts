@@ -86,10 +86,10 @@ describe("declare — flourishing validation (all-life)", () => {
 
   it("carries least_advantaged_bps through declare normalization", async () => {
     const d = await bountyDeclare(env(), { spec: "x", amount: "1",
-      capacity: { ...CAP_BASE, flourishing: ["health"], least_advantaged_bps: 22,
+      capacity: { ...CAP_BASE, flourishing: ["health"], least_advantaged_bps: 2200,
         evidence_plan: { ...CAP_BASE.evidence_plan, baseline: "b" } } });
     expect(d.error).toBeUndefined();
-    expect(d.record.capacity?.least_advantaged_bps).toBe(22);
+    expect(d.record.capacity?.least_advantaged_bps).toBe(2200);
   });
 
   it("rejects unknown flourishing dim names (zod)", async () => {
@@ -333,16 +333,16 @@ describe("outcome — non-compensatory bonus (more for all life)", () => {
     const r = await submitOutcome(e, "repo/x:1", { ref: "https://x",
       evidence: { flourishing_deltas: { health: 0.8, biodiversity: 0.4 } } });
     expect(r.outcome?.bonus?.min_delta).toBe(0.4);
-    // bonus_bps = 10 + 5*(2-1) = 15 → 15 * 0.4 = 6
-    expect(r.outcome?.bonus?.effective_bps).toBe(6);
+    // bonus_bps = 1000 + 500*(2-1) = 1500 → 1500 * 0.4 = 600
+    expect(r.outcome?.bonus?.effective_bps).toBe(600);
   });
 
-  it("least_advantaged_bps steers the cap (clamped 10–25)", async () => {
+  it("least_advantaged_bps steers the cap (clamped 1000–2500)", async () => {
     const e = env();
-    await scheduleOutcome(e, rec(["health"], { least_advantaged_bps: 22 }));
+    await scheduleOutcome(e, rec(["health"], { least_advantaged_bps: 2200 }));
     const r = await submitOutcome(e, "repo/x:1", { ref: "https://x",
       evidence: { flourishing_deltas: { health: 0.5 } } });
-    expect(r.outcome?.bonus?.effective_bps).toBe(11); // 22 * 0.5
+    expect(r.outcome?.bonus?.effective_bps).toBe(1100); // 2200 * 0.5
   });
 
   it("survey-only evidence halves the bonus cap", async () => {
@@ -351,7 +351,7 @@ describe("outcome — non-compensatory bonus (more for all life)", () => {
     const r = await submitOutcome(e, "repo/x:1", { ref: "https://x",
       evidence: { evidence_kind: "survey", flourishing_deltas: { health: 0.9 } } });
     expect(r.outcome?.bonus?.survey_only).toBe(true);
-    expect(r.outcome?.bonus?.effective_bps).toBe(7); // min(round(15*0.9), floor(15/2))
+    expect(r.outcome?.bonus?.effective_bps).toBe(750); // min(round(1500*0.9), floor(1500/2))
   });
 
   it("paid party can never self-attest the outcome — claimant actor reaches the pack", async () => {

@@ -196,7 +196,7 @@ needs *outcome* ("did capacity actually rise?"). The implemented shape
 - **Outcome bonus** paid from the protocol pool after
   `evidence_plan.horizon_days`, validated by the same pack with
   outcome evidence (tree survival at +6mo, dataset still resolving +
-  cited). Bonus scales with claim size — `bonus_bps` 10→25%.
+  cited). Bonus scales with claim size — `bonus_bps` 1000→2500 bps (10→25%).
 - Re-verification is claimable **by watchers**, not the worker — the
   paid party never attests their own outcome. Attester rewards come
   from the protocol pool, **never from the claimant or funder** —

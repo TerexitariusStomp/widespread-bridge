@@ -43,7 +43,7 @@ describe("outcome escrow", () => {
     const e = env();
     const st = await scheduleOutcome(e, recordWithCapacity());
     expect(st?.status).toBe("pending");
-    expect(st?.bonus_bps).toBe(15); // 10 + 5*(2-1)
+    expect(st?.bonus_bps).toBe(1500); // 1000 + 500*(2-1)
     expect(st?.due_at).toBeGreaterThan(Date.now());
     // idempotent
     expect((await scheduleOutcome(e, recordWithCapacity()))?.id).toBe(st?.id);
@@ -62,9 +62,9 @@ describe("outcome escrow", () => {
   });
 
   it("bonusBps scales and caps — protocol-pool bonus, never withheld", () => {
-    expect(bonusBps(["C_k"])).toBe(10);
-    expect(bonusBps(["C_e", "C_k", "C_h"])).toBe(20);
-    expect(bonusBps(["C_e", "C_h", "C_k", "C_inst", "C_m"])).toBe(25);
+    expect(bonusBps(["C_k"])).toBe(1000);
+    expect(bonusBps(["C_e", "C_k", "C_h"])).toBe(2000);
+    expect(bonusBps(["C_e", "C_h", "C_k", "C_inst", "C_m"])).toBe(2500);
   });
 
   it("dispute freezes; resolve unfreezes", async () => {

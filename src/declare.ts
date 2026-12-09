@@ -93,7 +93,7 @@ const evidenceKindSchema = z.enum(["trace", "metric", "attestation", "survey", "
 const capacityExtraSchema = z.object({
   flourishing: z.array(flourishingDimSchema).max(16).optional(),
   framework: z.string().trim().min(1).max(64).optional(),
-  least_advantaged_bps: z.number().min(10).max(25).optional(),
+  least_advantaged_bps: z.number().min(1000).max(2500).optional(),
   evidence_plan: z.object({
     measure_ref: z.url({ protocol: /^https$/ }).optional(),
     evidence_kind: evidenceKindSchema.optional(),

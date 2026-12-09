@@ -29,7 +29,7 @@ const capacityInputSchema = z.object({
   subsystem: z.string().optional(), floor_attestation: z.string().optional(),
   flourishing: z.array(flourishingDimInput).max(16).optional(),
   framework: z.string().max(64).optional(),
-  least_advantaged_bps: z.number().min(10).max(25).optional(),
+  least_advantaged_bps: z.number().min(1000).max(2500).optional(),
   evidence_plan: z.object({
     measure: z.string(), baseline: z.string().optional(),
     measure_ref: z.url({ protocol: /^https$/ }).optional(),

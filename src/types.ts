@@ -188,9 +188,9 @@ export interface CapacityTag {
   /** Measurement framework the work binds to — e.g. "FAI", "WHO-5",
    *  "PERMA", "FI" (JMIR e106380: name the instrument, don't improvise). */
   framework?: string;
-  /** Funder-steered outcome-bonus cap (10–25): reserves the bonus for
-   *  whichever flourishing subdim ends least-advantaged — maximin on the
-   *  payoff, not just the measurement. */
+  /** Funder-steered outcome-bonus cap in basis points (1000–2500, i.e.
+   *  10–25%): reserves the bonus for whichever flourishing subdim ends
+   *  least-advantaged — maximin on the payoff, not just the measurement. */
   least_advantaged_bps?: number;
   evidence_plan?: {
     measure: string;

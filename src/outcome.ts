@@ -35,7 +35,7 @@ export interface OutcomeState {
   bonus_bps: number;             // protocol-pool outcome bonus (bps of amount)
   flourishing?: string[];        // declared flourishing subdims (all-life)
   framework?: string;
-  least_advantaged_bps?: number; // funder-steered cap (10–25)
+  least_advantaged_bps?: number; // funder-steered cap in bps (1000–2500)
   /** Machine-checked bonus facts at verify time. */
   bonus?: { effective_bps: number; min_delta: number; survey_only: boolean; measure?: { observed: number; baseline?: number } };
   due_at: number;                // ms epoch — horizon elapsed
@@ -48,11 +48,12 @@ export interface OutcomeState {
 
 const key = (id: string) => `outcome:${id}`;
 
-/** Outcome bonus scales with claim size: base 10%, +5% per extra
- *  declared dim, cap 25% — paid by the protocol pool on verified
- *  outcome, never withheld from delivery. */
+/** Outcome bonus scales with claim size: base 1000 bps (10%), +500 bps
+ *  per extra declared dim, cap 2500 bps (25%) — paid by the protocol pool
+ *  on verified outcome, never withheld from delivery. True basis points,
+ *  matching every other _bps field in the system. */
 export function bonusBps(dims: string[]): number {
-  return Math.min(25, 10 + 5 * Math.max(0, dims.length - 1));
+  return Math.min(2500, 1000 + 500 * Math.max(0, dims.length - 1));
 }
 
 /** Non-compensatory bonus: the outcome bonus scales by the LEAST-improved
@@ -70,7 +71,7 @@ function effectiveBonusBps(
     ? Math.min(...st.flourishing.map((d) => deltas[d] ?? 0))
     : 1; // no flourishing dims declared → bonus tracks verdict only
   const cap = st.least_advantaged_bps != null
-    ? Math.min(25, Math.max(10, st.least_advantaged_bps))
+    ? Math.min(2500, Math.max(1000, st.least_advantaged_bps))
     : st.bonus_bps;
   let effective = Math.round(cap * Math.max(0, Math.min(1, minDelta)));
   if (surveyOnly) effective = Math.min(effective, Math.floor(cap / 2));
