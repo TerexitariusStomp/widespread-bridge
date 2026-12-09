@@ -22,6 +22,19 @@ const specCheck = (text: string, params: Record<string, unknown> | undefined): s
 const afterCheck = (postedIso: string | undefined, createdMs: number | undefined): string[] =>
   postedIso && createdMs && Date.parse(postedIso) < createdMs ? ["work predates market"] : [];
 
+/** fetch+json with net-class failure classification — a network error or
+ *  upstream 5xx is retryable infrastructure (resolve-net:), anything else
+ *  is for the caller to judge as content. */
+async function fetchJsonNet(
+  ctx: Parameters<ValidateFn>[1], url: string, init?: RequestInit, desc = "api",
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<{ j: any; netErr: string | null }> {
+  const r = await ctx.fetch(url, init).catch(() => null);
+  if (!r) return { j: null, netErr: netFail(`${desc} unreachable — fetch failed (network/timeout)`) };
+  if (r.status >= 500) return { j: null, netErr: netFail(`${desc} unreachable — upstream ${r.status}`) };
+  return { j: await r.json().catch(() => null), netErr: null };
+}
+
 // --- bluesky (public.api.bsky.app — no auth) --------------------------------
 const bskyRef = (ref: string) => {
   const m = ref.match(/bsky\.app\/profile\/([\w.-]+)\/post\/([\w]+)/) || ref.match(/at:\/\/([\w.]+)\/app\.bsky\.feed\.post\/([\w]+)/);
@@ -33,7 +46,9 @@ const validateBluesky: ValidateFn = async ({ market, claim }, ctx) => {
   if (!ref) return { failures: ["resolve: not a bluesky post ref"], evidence: ev };
   const u = `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent(`at://${ref.repo}/app.bsky.feed.post/${ref.rkey}`)}&depth=0`;
   const r = await ctx.fetch(u).catch(() => null);
-  const j = (await r?.json().catch(() => null)) as { thread?: { post?: { author?: { handle?: string; did?: string }; record?: { text?: string; createdAt?: string }; uri?: string } } } | null;
+  if (!r) return { failures: [netFail("bsky api unreachable — fetch failed (network/timeout)")], evidence: ev };
+  if (r.status >= 500) return { failures: [netFail(`bsky api unreachable — upstream ${r.status}`)], evidence: ev };
+  const j = (await r.json().catch(() => null)) as { thread?: { post?: { author?: { handle?: string; did?: string }; record?: { text?: string; createdAt?: string }; uri?: string } } } | null;
   const post = j?.thread?.post;
   if (!post) return { failures: ["resolve: post not found"], evidence: ev };
   const handle = post.author?.handle ?? "";
@@ -52,7 +67,9 @@ const mastoShape = async (
 ) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const r = await ctx.fetch(`https://${inst}/api/v1/statuses/${id}`).catch(() => null);
-  const j = (await r?.json().catch(() => null)) as { account?: { acct?: string }; content?: string; created_at?: string; id?: string } | null;
+  if (!r) return { failures: [netFail(`mastodon api unreachable — fetch failed (network/timeout)`)], evidence: ev };
+  if (r.status >= 500) return { failures: [netFail(`mastodon api unreachable — upstream ${r.status}`)], evidence: ev };
+  const j = (await r.json().catch(() => null)) as { account?: { acct?: string }; content?: string; created_at?: string; id?: string } | null;
   if (!j?.id) return { failures: ["resolve: status not found"], evidence: ev };
   const text = (j.content ?? "").replace(/<[^>]+>/g, "");
   ev.platform = platform; ev.post_id = j.id; ev.instance = inst; ev.author = j.account?.acct;
@@ -82,7 +99,8 @@ const validateLemmy: ValidateFn = async ({ market, claim }, ctx) => {
   const m = claim.ref.match(/https?:\/\/([\w.-]+)\/(post|comment)\/(\d+)/);
   if (!m) return { failures: ["resolve: not a lemmy post/comment url"], evidence: ev };
   const kind = m[2];
-  const j = (await (await ctx.fetch(`https://${m[1]}/api/v3/${kind}?id=${m[3]}`).catch(() => null))?.json().catch(() => null)) as Record<string, any> | null;
+  const { j, netErr } = await fetchJsonNet(ctx, `https://${m[1]}/api/v3/${kind}?id=${m[3]}`, undefined, "lemmy api");
+  if (netErr) return { failures: [netErr], evidence: ev };
   const view = j?.[`${kind}_view`];
   if (!view) return { failures: ["resolve: lemmy object not found"], evidence: ev };
   const text = view[kind]?.body ?? view[kind]?.content ?? view[kind]?.name ?? "";
@@ -99,8 +117,9 @@ const validateMisskey: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const m = claim.ref.match(/https?:\/\/([\w.-]+)\/notes\/([\w]+)/);
   if (!m) return { failures: ["resolve: not a misskey note url"], evidence: ev };
-  const r = await ctx.fetch(`https://${m[1]}/api/notes/show`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ noteId: m[2] }) }).catch(() => null);
-  const j = (await r?.json().catch(() => null)) as { user?: { username?: string }; text?: string; createdAt?: string } | null;
+  const { j, netErr } = await fetchJsonNet(ctx, `https://${m[1]}/api/notes/show`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ noteId: m[2] }) }, "misskey api") as { j: { user?: { username?: string }; text?: string; createdAt?: string } | null; netErr: string | null };
+  if (netErr) return { failures: [netErr], evidence: ev };
   if (!j?.user) return { failures: ["resolve: note not found"], evidence: ev };
   const text = j.text ?? "";
   ev.platform = "misskey"; ev.instance = m[1]; ev.author = j.user.username; ev.note_id = m[2];
@@ -118,7 +137,8 @@ const validateWordpress: ValidateFn = async ({ market, claim }, ctx) => {
   const slug = u.pathname.split("/").filter(Boolean).pop();
   const base = `${u.protocol}//${u.host}`;
   const api = pid ? `${base}/wp-json/wp/v2/posts/${pid}?_embed=1` : `${base}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug ?? "")}&_embed=1`;
-  const j = (await (await ctx.fetch(api).catch(() => null))?.json().catch(() => null)) as any;
+  const { j, netErr } = await fetchJsonNet(ctx, api, undefined, "wp-json");
+  if (netErr) return { failures: [netErr], evidence: ev };
   const post = Array.isArray(j) ? j[0] : j;
   if (!post?.id) return { failures: ["resolve: post not found via wp-json"], evidence: ev };
   const text = (post.content?.rendered ?? "").replace(/<[^>]+>/g, "");
@@ -135,9 +155,10 @@ const hiveApi = (platform: string, api: string): ValidateFn => async ({ market, 
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const m = claim.ref.match(/@([\w.-]+)\/([\w-]+)/);
   if (!m) return { failures: [`resolve: not a ${platform} @author/permlink url`], evidence: ev };
-  const r = await ctx.fetch(api, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "condenser_api.get_content", params: [m[1], m[2]] }) }).catch(() => null);
-  const j = (await r?.json().catch(() => null)) as { result?: { author?: string; body?: string; created?: string; title?: string } } | null;
+  const { j, netErr } = await fetchJsonNet(ctx, api, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "condenser_api.get_content", params: [m[1], m[2]] }) }, `${platform} api`) as
+    { j: { result?: { author?: string; body?: string; created?: string; title?: string } } | null; netErr: string | null };
+  if (netErr) return { failures: [netErr], evidence: ev };
   const post = j?.result;
   if (!post?.author) return { failures: ["resolve: on-chain content not found"], evidence: ev };
   const text = `${post.title ?? ""}\n${post.body ?? ""}`;
@@ -153,9 +174,12 @@ const validateDevto: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const m = claim.ref.match(/dev\.to\/([\w-]+)\/([\w-]+)/);
   if (!m) return { failures: ["resolve: not a dev.to article url"], evidence: ev };
-  const list = (await (await ctx.fetch(`https://dev.to/api/articles?username=${m[1]}&per_page=30`).catch(() => null))?.json().catch(() => null)) as { slug?: string; id?: number }[] | null;
+  const l = await fetchJsonNet(ctx, `https://dev.to/api/articles?username=${m[1]}&per_page=30`, undefined, "devto api");
+  if (l.netErr) return { failures: [l.netErr], evidence: ev };
+  const list = l.j as { slug?: string; id?: number }[] | null;
   const id = (Array.isArray(list) ? list : []).find((a) => a.slug === m[2])?.id;
-  const j = (await (await ctx.fetch(id ? `https://dev.to/api/articles/${id}` : `https://dev.to/api/articles/${m[2]}`).catch(() => null))?.json().catch(() => null)) as any;
+  const { j, netErr } = await fetchJsonNet(ctx, id ? `https://dev.to/api/articles/${id}` : `https://dev.to/api/articles/${m[2]}`, undefined, "devto api");
+  if (netErr) return { failures: [netErr], evidence: ev };
   if (!j?.id) return { failures: ["resolve: article not found"], evidence: ev };
   const text = `${j.title ?? ""}\n${(j.body_markdown ?? "").slice(0, 8000)}`;
   ev.platform = "devto"; ev.article_id = j.id; ev.author = j.user?.username;
@@ -171,9 +195,9 @@ const validateHashnode: ValidateFn = async ({ market, claim }, ctx) => {
   const m = claim.ref.match(/https?:\/\/([\w.-]+)\/([\w-]+)/);
   if (!m) return { failures: ["resolve: not a hashnode post url"], evidence: ev };
   const host = m[1].includes("hashnode") ? m[1] : `${m[1]}.hashnode.dev`;
-  const r = await ctx.fetch("https://gql.hashnode.com", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: `{ publication(host: "${host}") { post(slug: "${m[2]}") { title publishedAt author { username } content { markdown } } } }` }) }).catch(() => null);
-  const j = (await r?.json().catch(() => null)) as any;
+  const { j, netErr } = await fetchJsonNet(ctx, "https://gql.hashnode.com", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: `{ publication(host: "${host}") { post(slug: "${m[2]}") { title publishedAt author { username } content { markdown } } } }` }) }, "hashnode gql");
+  if (netErr) return { failures: [netErr], evidence: ev };
   const post = j?.data?.publication?.post;
   if (!post) return { failures: ["resolve: post not found"], evidence: ev };
   const text = `${post.title ?? ""}\n${post.content?.markdown ?? ""}`;
@@ -189,7 +213,8 @@ const validatePeertube: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const m = claim.ref.match(/https?:\/\/([\w.-]+)\/(?:w|videos\/watch)\/([\w-]+)/);
   if (!m) return { failures: ["resolve: not a peertube video url"], evidence: ev };
-  const j = (await (await ctx.fetch(`https://${m[1]}/api/v1/videos/${m[2]}`).catch(() => null))?.json().catch(() => null)) as any;
+  const { j, netErr } = await fetchJsonNet(ctx, `https://${m[1]}/api/v1/videos/${m[2]}`, undefined, "peertube api");
+  if (netErr) return { failures: [netErr], evidence: ev };
   if (!j?.uuid) return { failures: ["resolve: video not found"], evidence: ev };
   const text = `${j.name ?? ""}\n${j.description ?? ""}`;
   const author = j.channel?.name ?? j.account?.name ?? "";
@@ -204,7 +229,9 @@ const validatePeertube: ValidateFn = async ({ market, claim }, ctx) => {
 const validateAudius: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   if (!/audius\.co\//.test(claim.ref)) return { failures: ["resolve: not an audius url"], evidence: ev };
-  const res = (await (await ctx.fetch(`https://api.audius.co/v1/resolve?url=${encodeURIComponent(claim.ref)}&app_name=widespread`).catch(() => null))?.json().catch(() => null)) as { data?: { id?: string; title?: string; description?: string; user?: { handle?: string }; release_date?: string } } | null;
+  const rr = await fetchJsonNet(ctx, `https://api.audius.co/v1/resolve?url=${encodeURIComponent(claim.ref)}&app_name=widespread`, undefined, "audius api");
+  if (rr.netErr) return { failures: [rr.netErr], evidence: ev };
+  const res = rr.j as { data?: { id?: string; title?: string; description?: string; user?: { handle?: string }; release_date?: string } } | null;
   if (!res?.data?.id) return { failures: ["resolve: track not found"], evidence: ev };
   const t = res.data;
   const text = `${t.title ?? ""}\n${t.description ?? ""}`;
@@ -219,7 +246,9 @@ const validateAudius: ValidateFn = async ({ market, claim }, ctx) => {
 const validateBlogger: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const u = new URL(claim.ref);
-  const j = (await (await ctx.fetch(`${u.protocol}//${u.host}/feeds/posts/default?alt=json&max-results=50`).catch(() => null))?.json().catch(() => null)) as any;
+  const bj = await fetchJsonNet(ctx, `${u.protocol}//${u.host}/feeds/posts/default?alt=json&max-results=50`, undefined, "blogger feed");
+  if (bj.netErr) return { failures: [bj.netErr], evidence: ev };
+  const j = bj.j;
   const entries = j?.feed?.entry ?? [];
   const entry = entries.find((e: any) => (e.link ?? []).some((l: any) => l.rel === "alternate" && claim.ref.startsWith(l.href)));
   if (!entry) return { failures: ["resolve: post not found in blog feed"], evidence: ev };
@@ -237,7 +266,10 @@ const validateSubstack: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const u = new URL(claim.ref);
   const { default: Parser } = await import("rss-parser");
-  const xml = await ctx.fetch(`${u.protocol}//${u.host}/feed`).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+  const feedRes = await ctx.fetch(`${u.protocol}//${u.host}/feed`).catch(() => null);
+  if (!feedRes) return { failures: [netFail("substack feed unreachable — fetch failed (network/timeout)")], evidence: ev };
+  if (feedRes.status >= 500) return { failures: [netFail(`substack feed unreachable — upstream ${feedRes.status}`)], evidence: ev };
+  const xml = feedRes.ok ? await feedRes.text().catch(() => "") : "";
   const feed = xml ? await new Parser().parseString(xml).catch(() => null) : null;
   const item = (feed?.items ?? []).find((i) => i.link && claim.ref.startsWith(i.link.split("?")[0]));
   if (!item) return { failures: ["resolve: post not found in substack feed"], evidence: ev };
@@ -254,7 +286,9 @@ const validateSubstack: ValidateFn = async ({ market, claim }, ctx) => {
 const validateTiktok: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   if (!/tiktok\.com/.test(claim.ref)) return { failures: ["resolve: not a tiktok url"], evidence: ev };
-  const j = (await (await ctx.fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(claim.ref)}`).catch(() => null))?.json().catch(() => null)) as { author_name?: string; title?: string } | null;
+  const tj = await fetchJsonNet(ctx, `https://www.tiktok.com/oembed?url=${encodeURIComponent(claim.ref)}`, undefined, "tiktok oembed");
+  if (tj.netErr) return { failures: [tj.netErr], evidence: ev };
+  const j = tj.j as { author_name?: string; title?: string } | null;
   if (!j?.author_name) return { failures: ["resolve: video not found (oembed)"], evidence: ev };
   ev.platform = "tiktok"; ev.author = j.author_name; ev.title = j.title; ev.note = "oembed — author verified, description only";
   if (claim.actor && j.author_name.toLowerCase() !== claim.actor.replace(/^@/, "").toLowerCase()) f.push(`bind-identity: author @${j.author_name} != claimed ${claim.actor}`);
@@ -269,7 +303,9 @@ const validateKick: ValidateFn = async ({ market, claim }, ctx) => {
   const ev: Record<string, unknown> = {}; const f: string[] = [];
   const m = claim.ref.match(/kick\.com\/([\w-]+)/);
   if (!m) return { failures: ["resolve: not a kick url"], evidence: ev };
-  const j = (await (await ctx.fetch(`https://kick.com/api/v2/channels/${m[1]}`).catch(() => null))?.json().catch(() => null)) as any;
+  const kj = await fetchJsonNet(ctx, `https://kick.com/api/v2/channels/${m[1]}`, undefined, "kick api");
+  if (kj.netErr) return { failures: [kj.netErr], evidence: ev };
+  const j = kj.j;
   const author = j?.user?.username;
   if (!author) return { failures: ["resolve: channel not found"], evidence: ev };
   ev.platform = "kick"; ev.channel = m[1]; ev.author = author;
@@ -338,7 +374,9 @@ const validateYoutube: ValidateFn = async ({ market, claim }, ctx) => {
   const m = claim.ref.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/);
   if (!m) return { failures: ["resolve: not a youtube ref"], evidence: ev };
   const r = await ctx.fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(claim.ref)}&format=json`).catch(() => null);
-  const j = (await r?.json().catch(() => null)) as { title?: string; author_name?: string } | null;
+  if (!r) return { failures: [netFail("youtube oembed unreachable — fetch failed (network/timeout)")], evidence: ev };
+  if (r.status >= 500) return { failures: [netFail(`youtube oembed unreachable — upstream ${r.status}`)], evidence: ev };
+  const j = (await r.json().catch(() => null)) as { title?: string; author_name?: string } | null;
   if (!j?.title) return { failures: ["resolve: video not found"], evidence: ev };
   ev.platform = "youtube"; ev.video_id = m[1]; ev.title = j.title; ev.channel = j.author_name;
   if (claim.actor && j.author_name && j.author_name.toLowerCase() !== claim.actor.replace(/^@/, "").toLowerCase()) f.push(`bind-identity: channel "${j.author_name}" != claimed ${claim.actor}`);
