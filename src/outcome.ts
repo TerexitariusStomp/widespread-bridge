@@ -22,6 +22,7 @@ export interface OutcomeState {
   seq: number;
   status: "pending" | "verified" | "failed" | "frozen";
   dims: string[];
+  claimant?: string;           // the paid party — never allowed to self-attest
   evidence_plan: {
     measure: string;
     baseline?: string;
@@ -89,6 +90,7 @@ export async function scheduleOutcome(env: Env, record: ReviewRecord): Promise<O
   const st: OutcomeState = {
     id, repo: record.repo, seq: record.seq,
     status: "pending", dims,
+    ...(record.claim?.actor ? { claimant: record.claim.actor } : {}),
     evidence_plan: {
       measure: plan.measure,
       ...(plan.baseline ? { baseline: plan.baseline } : {}),
@@ -130,15 +132,24 @@ export async function submitOutcome(
   const ref = body.ref ?? String(body.evidence?.url ?? body.evidence?.cid ?? "");
   if (!ref) return { ok: false, error: "outcome evidence needs a ref (url/cid/doi)", outcome: st };
 
-  // The paid party can never attest their own outcome.
-  const claimantActor = body.attester ?? "watcher";
+  // The paid party can never attest their own outcome — the original
+  // claimant actor must reach the pack or the independence check inertly
+  // passes (undefined never equals the attester handle).
+  const attester = body.attester ?? "watcher";
   const packName = DIM_PACK[st.dims[0]] ?? "platform-url";
   const market: MarketRef = {
     id: st.id, domain: packName === "platform-url" ? "other" : packName,
     verification: { class: "platform-url" },
     created_at: st.created_at,
+    capacity: {
+      dims: st.dims as never,
+      ...(st.flourishing?.length ? { flourishing: st.flourishing as never } : {}),
+    },
   };
-  const claim: ClaimRef = { ref, evidence: body.evidence ?? {} };
+  const claim: ClaimRef = {
+    ref, evidence: body.evidence ?? {},
+    ...(st.claimant ? { actor: st.claimant } : {}),
+  };
   const v = await validateDomain(market, claim, env as unknown as Record<string, string | undefined>);
 
   // measure_ref: the declare-pinned endpoint is fetched at horizon and
@@ -166,7 +177,7 @@ export async function submitOutcome(
     surveyOnly && !measure && !(body.evidence?.attestation));
 
   st.status = v.failures.length ? "failed" : "verified";
-  st.attester = claimantActor;
+  st.attester = attester;
   st.bonus = { ...bonus, ...(measure ? { measure } : {}) };
   st.evidence = { ...body.evidence, validation: v, ...(measure ? { measure } : {}) };
   st.updated_at = Date.now();

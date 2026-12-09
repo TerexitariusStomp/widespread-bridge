@@ -354,6 +354,34 @@ describe("outcome — non-compensatory bonus (more for all life)", () => {
     expect(r.outcome?.bonus?.effective_bps).toBe(7); // min(round(15*0.9), floor(15/2))
   });
 
+  it("paid party can never self-attest the outcome — claimant actor reaches the pack", async () => {
+    const e = env();
+    const r0 = rec(["health"]);
+    r0.bounty!.capacity!.dims = ["C_h" as never]; // human pack path
+    await scheduleOutcome(e, r0);
+    // claim.actor is "w" in rec() — an attestation signed by handle "w"
+    // is the paid party attesting itself and must fail independence.
+    const r = await submitOutcome(e, "repo/x:1", { ref: "https://x",
+      evidence: { flourishing_dims: ["health"],
+        attestation: { did: "did:plc:w", platform: "website", handle: "w",
+          proof: "https://nurse.example.org/bind" } } });
+    expect(r.ok).toBe(true);
+    expect(r.outcome?.status).toBe("failed");
+    expect(((r.validation as { failures: string[] }).failures).join(" ")).toMatch(/independence/);
+  });
+
+  it("independent attester verifies — outcome market carries capacity context", async () => {
+    const e = env();
+    const r0 = rec(["health"]);
+    r0.bounty!.capacity!.dims = ["C_h" as never];
+    await scheduleOutcome(e, r0);
+    const r = await submitOutcome(e, "repo/x:1", { ref: "https://x",
+      evidence: { flourishing_dims: ["health"], flourishing_deltas: { health: 0.6 },
+        attestation: { did: "did:plc:nurse", platform: "website", handle: "nurse.bsky.social",
+          proof: "https://nurse.example.org/bind" } } });
+    expect(r.outcome?.status).toBe("verified");
+  });
+
   it("measure_ref: declare-pinned endpoint fetched at horizon, recorded vs baseline", async () => {
     const e = env();
     const r0 = rec(["health"]);
