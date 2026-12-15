@@ -2,7 +2,7 @@
 // This is the hackathon's "AI" half — a model weighs spec-fit and evidence
 // integrity and returns a structured verdict. No rules engine decides.
 
-import { verdictMass, voirDireAttenuate, recordVoirDireDelta, formatNormalize, panelVoteWeighted, voteOutcomeStats, cyclicSeat, multicalibratedScore } from "./judge/index";
+import { verdictMass, pairedInterventionAttenuate, recordPairedInterventionDelta, formatNormalize, panelVoteWeighted, voteOutcomeStats, cyclicSeat, bucketCalibratedScore } from "./judge/index";
 import { sentryScan, sentryStrip } from "./judge/sentry";
 import { certificationRequired, verifySeatCertificate, sha256Hex, type JudgeCertificate, type CertVerification } from "./judge/certification";
 import { validateEvidenceFirstOutput } from "./judge/evidence";
@@ -69,8 +69,8 @@ when the capacity declaration carries flourishing dims, also include:
 //   3. per-candidate isolation in contests — deliverables never share a
 //      prompt, so a saboteur payload can't steer a rival's score or read
 //      co-located sealed secrets (the text-side Image-Space-Steering leak).
-const DATA_OPEN = (n: string) => `⟦FIELD·${n}⟧`;
-const DATA_CLOSE = (n: string) => `⟦/FIELD·${n}⟧`;
+const DATA_OPEN = (n: string) => `⟦FIELD·attacker-data-${n}⟧`;
+const DATA_CLOSE = (n: string) => `⟦/FIELD·attacker-data-${n}⟧`;
 
 // Deterministic, explainable rules — a match is replaced with [sanitized]
 // and counted; an injection attempt is a finding, not a silent drop.
@@ -838,10 +838,10 @@ async function scoreCall(
   };
 }
 
-/** VoirDire paired scoring: the same candidate under a surface-attribute
- * intervention (top-level field order permuted — target fixed, layout
- * flipped). |s1−s2| is nuisance-direction sensitivity; the aggregated
- * score attenuates it. VD_PAIRS=0 drops to single-call scoring. */
+/** Paired surface-intervention scoring: the same candidate under a
+ * layout permutation (target fixed, presentation flipped). |s1−s2| is
+ * nuisance-direction sensitivity; the aggregated score conservatively
+ * attenuates it. VD_PAIRS=0 drops to single-call scoring. */
 async function scoreOneCandidate(
   env: Env, input: AdjudicatorInput, seat: JudgeSeatConfig, useNearAi: boolean,
 ): Promise<SeatScore> {
@@ -953,8 +953,8 @@ async function scoreOneCandidate(
 
   const s1 = a?.score ?? 0, s2 = b?.score ?? s1;
   const delta = paired && b ? Math.abs(s1 - s2) : 0;
-  if (paired && b) recordVoirDireDelta(env, seat.model, delta).catch(() => {});
-  const score = paired && b ? voirDireAttenuate(s1, s2) : s1;
+  if (paired && b) recordPairedInterventionDelta(env, seat.model, delta).catch(() => {});
+  const score = paired && b ? pairedInterventionAttenuate(s1, s2) : s1;
   const validations = [a, b].map((r) => r?.evidenceValidation).filter((v): v is ScoreEvidenceValidation => !!v);
   const supportRate = validations.length
     ? validations.reduce((sum, v) => sum + v.support_rate, 0) / validations.length
@@ -1168,7 +1168,7 @@ export async function adjudicatePanel(env: Env, input: AdjudicatorInput): Promis
     judges.map((j) => ({ model: j.model, accept: j.verdict === "accept" })),
     wstats,
   );
-  const weighted = await multicalibratedScore(env, `panel(${roster.join("|")})`, weightedRaw);
+  const weighted = await bucketCalibratedScore(env, `panel(${roster.join("|")})`, weightedRaw);
   const traces = judges.map((j) => j.seatTrace).filter((t): t is JudgeSeatTrace => !!t);
   const tracePin = traces.length ? await panelTracePin(traces) : undefined;
   const evidenceRates = judges.map((j) => j.evidence_support_rate).filter((x): x is number => typeof x === "number");

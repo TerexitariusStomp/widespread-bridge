@@ -340,25 +340,57 @@ app.get("/api/oracles", async (c) => {
 });
 // Certified-judge roster. Publishing is admin-gated in this rollout phase;
 // the certificate itself remains portable and independently verifiable.
-app.get("/api/judge/certs", async (c) => {
-  const listed = await c.env.CLAIMS.list({ prefix: "judgecert:" }).catch(() => ({ keys: [] as { name: string }[] }));
-  const trusted = trustedCertifiers(c.env);
+async function judgeCertRoster(env: Env) {
+  const listed = await env.CLAIMS.list({ prefix: "judgecert:" }).catch(() => ({ keys: [] as { name: string }[] }));
+  const trusted = trustedCertifiers(env);
   const certs = [];
   for (const k of listed.keys ?? []) {
     if (k.name.includes("revoked")) continue;
-    const raw = await c.env.CLAIMS.get(k.name, "json").catch(() => null);
+    const raw = await env.CLAIMS.get(k.name, "json").catch(() => null) as {
+      model?: { model_id?: string; artifact_pin?: string; artifact_license?: string; commercial_use?: boolean };
+      evaluation?: unknown; post_training?: unknown; certifier?: unknown; expires_at?: string;
+    } | null;
     const vr = raw ? await verifyJudgeCertificate(raw, { trustedCertifiers: trusted }) : null;
     certs.push({
       seat: k.name.slice("judgecert:".length),
       cert_pin: vr?.certPin ?? null,
       valid: vr?.ok ?? false,
       errors: vr?.errors ?? ["missing or invalid json"],
-      model: (raw as { model?: { model_id?: string } } | null)?.model?.model_id ?? null,
-      artifact_pin: (raw as { model?: { artifact_pin?: string } } | null)?.model?.artifact_pin ?? null,
-      artifact_license: (raw as { model?: { artifact_license?: string } } | null)?.model?.artifact_license ?? null,
+      model: raw?.model?.model_id ?? null,
+      artifact_pin: raw?.model?.artifact_pin ?? null,
+      artifact_license: raw?.model?.artifact_license ?? null,
+      commercial_use: raw?.model?.commercial_use ?? null,
+      evaluation: raw?.evaluation ?? null,
+      post_training: raw?.post_training ?? null,
+      certifier: raw?.certifier ?? null,
+      expires_at: raw?.expires_at ?? null,
     });
   }
-  return json({ required: c.env.JUDGE_REQUIRE_CERT === "1" || c.env.JUDGE_REQUIRE_CERT === "true", trusted_certifiers: trusted, certs });
+  return { required: env.JUDGE_REQUIRE_CERT === "1" || env.JUDGE_REQUIRE_CERT === "true", trusted_certifiers: trusted, certs };
+}
+
+app.get("/api/judge/certs", async (c) => json(await judgeCertRoster(c.env)));
+
+function certMetricPoint(value: unknown): number {
+  return value && typeof value === "object" && typeof (value as { point?: unknown }).point === "number"
+    ? (value as { point: number }).point : -1;
+}
+
+app.get("/api/judge/scorecards", async (c) => {
+  const roster = await judgeCertRoster(c.env);
+  const judges = [...roster.certs].sort((a, b) => {
+    const av = certMetricPoint((a.evaluation as { balanced_accuracy?: unknown } | null)?.balanced_accuracy);
+    const bv = certMetricPoint((b.evaluation as { balanced_accuracy?: unknown } | null)?.balanced_accuracy);
+    return Number(b.valid) - Number(a.valid) || bv - av;
+  });
+  return json({
+    schema: "wide-judge-scorecards/1",
+    generated_at: new Date().toISOString(),
+    certification_required: roster.required,
+    trusted_certifiers: roster.trusted_certifiers,
+    note: "Local certificate transparency view. Metrics and attack budgets are republished verbatim; passing a floor is not a security guarantee.",
+    judges,
+  });
 });
 
 app.post("/api/judge/certs", async (c) => {

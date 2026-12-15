@@ -19,7 +19,7 @@ const baseInput = (over: Record<string, unknown> = {}) => ({
 describe("sanitizeForJudge", () => {
   it("wraps content in nonce delimiters", () => {
     const { text, stripped } = sanitizeForJudge("hello", "n1");
-    expect(text).toContain("⟦FIELD·n1⟧hello⟦/FIELD·n1⟧");
+    expect(text).toContain("⟦FIELD·attacker-data-n1⟧hello⟦/FIELD·attacker-data-n1⟧");
     expect(stripped).toBe(0);
   });
   it("strips instruction-like regions and counts them", () => {

@@ -1,0 +1,38 @@
+# Grant policy for Widespread product/certification dependency graphs.
+# Copyleft is allowed by policy; non-commercial and unknown licenses are not.
+format: json
+quiet: true
+allow:
+  - "MIT*"
+  - "Apache-2.0*"
+  - "BSD-2-Clause*"
+  - "BSD-3-Clause*"
+  - "ISC*"
+  - "0BSD*"
+  - "Unlicense*"
+  - "CC0-1.0*"
+  - "CC-BY-4.0*"
+  - "Public Domain*"
+  - "BlueOak-1.0.0*"
+  - "MPL-2.0*"
+  - "LGPL-3.0-only*"
+  - "LGPL-3.0-or-later*"
+  - "GPL-3.0-only*"
+  - "GPL-3.0-or-later*"
+  - "AGPL-3.0-only*"
+  - "AGPL-3.0-or-later*"
+  - "Unicode-3.0*"
+  - "Zlib*"
+ignore-packages:
+  # First-party workspace package; not an external dependency.
+  - "widespread-discovery"
+  # Lockfiles omit license metadata for these legacy transitive packages.
+  # Manually verified in node_modules: sylvester MIT, eyes MIT, isostring MIT,
+  # text-encoding-utf-8 public-domain dedication.
+  - "sylvester"
+  - "eyes"
+  - "isostring"
+  - "text-encoding-utf-8"
+require-license: true
+require-known-license: false
+ignore-concluded-licenses: false

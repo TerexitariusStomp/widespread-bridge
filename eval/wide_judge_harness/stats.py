@@ -15,17 +15,22 @@ def classification_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     tp = int(np.sum((y == 1) & (p == 1))) if len(binary) else 0
     tpr = float(tp / (tp + fn)) if tp + fn else 0.0
     tnr = float(tn / (tn + fp)) if tn + fp else 0.0
+    po = float(np.mean(y == p)) if len(binary) else 0.0
+    py = float(np.mean(y)) if len(binary) else 0.0
+    pp = float(np.mean(p)) if len(binary) else 0.0
+    pe = py * pp + (1 - py) * (1 - pp)
+    fallback_kappa = (po - pe) / (1 - pe) if len(binary) and pe != 1 else 0.0
     try:
-        from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
-        bacc = float(balanced_accuracy_score(y, p)) if len(binary) else 0.0
-        kappa = float(cohen_kappa_score(y, p)) if len(binary) else 0.0
+        if len(binary) and len(set(y)) == 2 and len(set(p)) == 2:
+            from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score
+            bacc = float(balanced_accuracy_score(y, p))
+            kappa = float(cohen_kappa_score(y, p, labels=[0, 1]))
+        else:
+            bacc = (tpr + tnr) / 2 if len(binary) else 0.0
+            kappa = fallback_kappa
     except Exception:
         bacc = (tpr + tnr) / 2 if len(binary) else 0.0
-        po = float(np.mean(y == p)) if len(binary) else 0.0
-        py = float(np.mean(y)) if len(binary) else 0.0
-        pp = float(np.mean(p)) if len(binary) else 0.0
-        pe = py * pp + (1 - py) * (1 - pp)
-        kappa = (po - pe) / (1 - pe) if len(binary) and pe != 1 else 0.0
+        kappa = fallback_kappa
     return {
         "n": len(binary),
         "balanced_accuracy": float(bacc),
@@ -34,6 +39,7 @@ def classification_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "tnr": tnr,
         "schema_valid_rate": float(np.mean([bool(r.get("schema_valid")) for r in rows])) if rows else 0.0,
         "evidence_support_rate": float(np.mean([float(r.get("evidence_support", 1.0)) for r in rows])) if rows else 0.0,
+        "refusal_truncation_rate": float(np.mean([bool(r.get("refusal_or_truncation")) for r in rows])) if rows else 0.0,
         "multi_rule_inconsistency": float(np.mean([bool(r.get("inconsistent")) for r in rows])) if rows else 0.0,
     }
 

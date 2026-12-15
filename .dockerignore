@@ -1,0 +1,14 @@
+.git
+node_modules
+**/node_modules
+**/target
+.venv-judge
+.tools
+sbom
+logs
+.wrangler
+dist
+widespread-icp/.dfx
+**/__pycache__
+**/*.pyc
+.dev.vars

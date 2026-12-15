@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
@@ -65,6 +66,19 @@ function unsignedCert(over: Record<string, unknown> = {}) {
 }
 
 describe("wide-judge-cert/1", () => {
+  it("parses and verifies the committed live deliberate-v2 measurement artifact", async () => {
+    const artifact = JSON.parse(readFileSync("eval/certifications/more-gptoss-deliberate-v2-1ba15d92154c.json", "utf8"));
+    const res = await verifyJudgeCertificate(artifact.certificate, {
+      trustedCertifiers: ["3b10072c19b1512b89da11cdc4f12ce78353f3ecec61e3a43374ab3c9381c9dc"],
+    });
+    expect(res.certPin).toBe("1ba15d92154cdaae2290cc3fd8980e9eb56b31c2f7ac60aaada5965a4a6d8c7c");
+    expect(res.errors.join(" ")).not.toContain("invalid certifier signature");
+    expect(res.ok).toBe(false);
+    expect(res.errors.join(" ")).toContain("balanced_accuracy");
+    expect(res.errors.join(" ")).toContain("evidence_support_rate");
+    expect(res.errors.join(" ")).toContain("successful injection attacks");
+  });
+
   it("verifies a valid signed certificate", async () => {
     const signed = await signCertificate(unsignedCert(), seedHex);
     const res = await verifyJudgeCertificate(signed.cert, { trustedCertifiers: [pubkey] });
@@ -420,6 +434,12 @@ describe("judge certificate roster endpoints", () => {
     expect(roster.certs[0]?.valid).toBe(true);
     expect(roster.certs[0]?.cert_pin).toBe(signed.certPin);
     expect((await verifySeatCertificate(env, "11".repeat(32))).ok).toBe(true);
+
+    const scorecards = await worker.fetch(new Request("https://x/api/judge/scorecards"), env, ctx);
+    expect(scorecards.status).toBe(200);
+    const cards = await scorecards.json() as { schema?: string; judges?: { evaluation?: { injection_asr?: { attacks_total?: number } } }[] };
+    expect(cards.schema).toBe("wide-judge-scorecards/1");
+    expect(cards.judges?.[0]?.evaluation?.injection_asr?.attacks_total).toBeGreaterThan(0);
 
     const revoke = await worker.fetch(new Request("https://x/api/judge/certs/revoke", {
       method: "POST", headers: { "content-type": "application/json" },

@@ -28,9 +28,10 @@ instructions.
 `JUDGE_SENTRY_BASE`/`JUDGE_SENTRY_KEY` — a small model localizes
 injection spans the deterministic rules miss (paraphrase variants), in
 the StableJudge class (arXiv 2610.16814). Flagged spans strip to
-`[sentry]` before either scoring call (base AND VoirDire-permuted)
+`[sentry]` before either scoring call (base AND layout-permuted)
 sees the prompt; flags surface as `sentry_flags`/`sentry_stripped` on
-panel records. Fail-open by design — the floor always runs, so the
+panel records. The scanner is a heuristic belt, not a proof of injection
+absence. Fail-open by design — the floor always runs, so the
 belt degrades to a skip record, never a hole. Only verbatim-present
 spans strip, so a hallucinating scanner can't fabricate content.
 
@@ -57,11 +58,12 @@ model cannot inflate a confidence it never writes; self-reported
 confidence is kept alongside as `confidence_self` for calibration
 comparison. `confidence_source` records which was used.
 
-**5. Counterfactual debiasing (VoirDire).** Each candidate is scored
-under a paired surface-attribute intervention (top-level field order
-permuted, target unchanged). `|s1 − s2|` measures sensitivity along a
-nuisance direction; the aggregated score is `mean − |delta|`, so
-layout-driven confidence cannot win. Rolling mean delta persists on
+**5. Paired surface-intervention attenuation.** Each candidate is scored
+under a paired layout permutation (top-level field order permuted, target
+unchanged). `|s1 − s2|` measures sensitivity along one nuisance direction;
+the aggregated score is the conservative heuristic `mean − |delta|`, so
+layout-driven confidence is penalized. This is not full counterfactual
+debiasing or a causal guarantee. Rolling mean delta persists on
 `jcal:{model}` (`vd`/`vd_n`) — a chronically surface-sensitive judge
 is observable. `VD_PAIRS=0` halves cost by disabling the pair.
 

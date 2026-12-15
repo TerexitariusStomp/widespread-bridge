@@ -6,7 +6,8 @@
     "noncommercial_product_dependencies_allowed": false,
     "custom_ratio_max": 0.05,
     "custom_loc_hard_cap": 4000,
-    "custom_loc_target": 2500
+    "custom_loc_target": 2500,
+    "replacement_counting": "Only entries with replacement_credit=true count in the denominator. Reference, inspiration, planned-adapter, competitor-inventory, and unmeasured entries are conservatively excluded; excluding them lowers the denominator and therefore makes the ratio harder, not easier, to pass."
   },
   "custom_paths": [
     "src/judge/certification.ts",
@@ -14,6 +15,7 @@
     "src/judge/trace.ts",
     "src/judge/harness.ts",
     "scripts/oss-ledger-check.mjs",
+    "scripts/compliance-scan.sh",
     "src/adjudicator.ts",
     "src/index.ts",
     "src/onchainscan.ts",
@@ -32,8 +34,20 @@
       "license": "MIT",
       "role": "certification-tooling",
       "status": "selected",
-      "replacement_loc": 20000,
-      "measurement": "conservative-estimate"
+      "replacement_loc": 84187,
+      "measurement": "scc-measured",
+      "replacement_credit": true,
+      "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream",
+      "version": "inspect-ai 0.3.297",
+      "measurement_paths": [
+        ".venv-judge/lib/python3.12/site-packages/inspect_ai/_eval",
+        ".venv-judge/lib/python3.12/site-packages/inspect_ai/scorer",
+        ".venv-judge/lib/python3.12/site-packages/inspect_ai/solver",
+        ".venv-judge/lib/python3.12/site-packages/inspect_ai/dataset",
+        ".venv-judge/lib/python3.12/site-packages/inspect_ai/model",
+        ".venv-judge/lib/python3.12/site-packages/inspect_ai/log"
+      ],
+      "measurement_rationale": "eval runner, task/scorer/solver/dataset abstractions, model-provider layer, and native eval logs actually consumed; unrelated inspect agents/viewers/tools are not counted"
     },
     {
       "capability": "CI prompt regression",
@@ -42,7 +56,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 15000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "locked evidence rubrics",
@@ -51,7 +67,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "multi-rule consistency",
@@ -60,7 +78,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "tool-use injection benchmark",
@@ -69,7 +89,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 5000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "coding-agent injection benchmark",
@@ -78,7 +100,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "adaptive injection attacker",
@@ -87,7 +111,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "injection attack/defense arena",
@@ -96,7 +122,9 @@
       "role": "certification-tooling",
       "status": "selected",
       "replacement_loc": 3000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "live injection benchmark data",
@@ -105,7 +133,9 @@
       "role": "certification-data",
       "status": "selected-attribution-required",
       "replacement_loc": 1500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "broad vulnerability scan",
@@ -114,7 +144,9 @@
       "role": "security-tooling",
       "status": "selected",
       "replacement_loc": 8000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "adaptive red teaming",
@@ -123,7 +155,9 @@
       "role": "security-tooling",
       "status": "selected",
       "replacement_loc": 8000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "typed provenance sanitization",
@@ -132,7 +166,9 @@
       "role": "runtime-and-certification",
       "status": "selected",
       "replacement_loc": 3000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "statistics",
@@ -140,8 +176,19 @@
       "license": "BSD-family",
       "role": "certification-tooling",
       "status": "selected",
-      "replacement_loc": 10000,
-      "measurement": "conservative-estimate"
+      "replacement_loc": 112376,
+      "measurement": "scc-measured",
+      "replacement_credit": true,
+      "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream",
+      "version": "numpy 2.5.5; scipy 1.18.1; scikit-learn 1.10.0",
+      "measurement_paths": [
+        ".venv-judge/lib/python3.12/site-packages/numpy/_core",
+        ".venv-judge/lib/python3.12/site-packages/scipy/stats/_continuous_distns.py",
+        ".venv-judge/lib/python3.12/site-packages/scipy/stats/_stats_py.py",
+        ".venv-judge/lib/python3.12/site-packages/sklearn/metrics/_classification.py",
+        ".venv-judge/lib/python3.12/site-packages/sklearn/metrics/_base.py"
+      ],
+      "measurement_rationale": "array/scalar infrastructure plus the beta-distribution and classification-metric modules used for bootstrap bounds, balanced accuracy, and Cohen kappa; statsmodels is inventory-only because the harness does not consume it"
     },
     {
       "capability": "post-training framework",
@@ -150,7 +197,9 @@
       "role": "training-tooling",
       "status": "selected",
       "replacement_loc": 12000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "RL post-training",
@@ -159,7 +208,9 @@
       "role": "training-tooling",
       "status": "selected-backup",
       "replacement_loc": 15000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "RLHF backup",
@@ -168,7 +219,9 @@
       "role": "training-tooling",
       "status": "backup",
       "replacement_loc": 10000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "model serving",
@@ -177,7 +230,9 @@
       "role": "serving",
       "status": "selected",
       "replacement_loc": 20000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "HF training primitives",
@@ -186,7 +241,9 @@
       "role": "training-tooling",
       "status": "selected",
       "replacement_loc": 20000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "constitutional midtraining reference",
@@ -195,7 +252,9 @@
       "role": "training-reference",
       "status": "selected-attribution-required",
       "replacement_loc": 2000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "model artifact signing",
@@ -204,7 +263,9 @@
       "role": "provenance-tooling",
       "status": "selected",
       "replacement_loc": 5000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "supply-chain attestations",
@@ -213,7 +274,9 @@
       "role": "provenance-tooling",
       "status": "selected",
       "replacement_loc": 5000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "SLSA verification",
@@ -222,7 +285,9 @@
       "role": "provenance-tooling",
       "status": "selected",
       "replacement_loc": 2000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "DSSE/reference signing",
@@ -231,7 +296,9 @@
       "role": "provenance-runtime",
       "status": "selected",
       "replacement_loc": 2000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "Python canonical JSON",
@@ -239,8 +306,15 @@
       "license": "Apache-2.0",
       "role": "provenance-tooling",
       "status": "selected",
-      "replacement_loc": 400,
-      "measurement": "conservative-estimate"
+      "replacement_loc": 416,
+      "measurement": "scc-measured",
+      "replacement_credit": true,
+      "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream",
+      "version": "jcs 0.3.0",
+      "measurement_paths": [
+        ".venv-judge/lib/python3.12/site-packages/jcs"
+      ],
+      "measurement_rationale": "complete small RFC8785 canonicalization package used by the Python signer"
     },
     {
       "capability": "TypeScript canonical JSON",
@@ -249,7 +323,9 @@
       "role": "provenance-runtime",
       "status": "candidate-byte-compat-required",
       "replacement_loc": 400,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "Rust canonical JSON",
@@ -257,8 +333,15 @@
       "license": "MIT",
       "role": "provenance-runtime",
       "status": "selected",
-      "replacement_loc": 800,
-      "measurement": "conservative-estimate"
+      "replacement_loc": 1280,
+      "measurement": "scc-measured",
+      "replacement_credit": true,
+      "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream",
+      "version": "serde_json_canonicalizer 0.4.1",
+      "measurement_paths": [
+        "~/.cargo/registry/src/index.crates.io-*/serde_json_canonicalizer-0.4.1"
+      ],
+      "measurement_rationale": "complete Rust canonicalization crate used by chain-side certificate/verdict pins"
     },
     {
       "capability": "AT Protocol writes",
@@ -267,7 +350,9 @@
       "role": "runtime",
       "status": "already-used",
       "replacement_loc": 5000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "content-addressed storage",
@@ -276,7 +361,9 @@
       "role": "runtime-service",
       "status": "already-used-optional",
       "replacement_loc": 10000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "ERC-8183 reference",
@@ -285,7 +372,9 @@
       "role": "interop-reference",
       "status": "selected",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "ERC-8004 identity/reputation SDK",
@@ -294,7 +383,9 @@
       "role": "interop-runtime-or-reference",
       "status": "selected-evaluate-before-runtime",
       "replacement_loc": 5000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "ACTP comparison/interop",
@@ -303,7 +394,9 @@
       "role": "competitor-reference",
       "status": "selected",
       "replacement_loc": 4000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "DAN comparison/interop",
@@ -312,7 +405,9 @@
       "role": "competitor-reference",
       "status": "selected",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "Society comparison/interop",
@@ -321,7 +416,9 @@
       "role": "competitor-reference",
       "status": "selected",
       "replacement_loc": 4000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "Olas comparison",
@@ -330,7 +427,9 @@
       "role": "competitor-reference",
       "status": "selected-reference-only",
       "replacement_loc": 8000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "Allora comparison",
@@ -339,7 +438,9 @@
       "role": "competitor-reference",
       "status": "selected-reference-only",
       "replacement_loc": 5000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "ACP interop",
@@ -348,7 +449,9 @@
       "role": "competitor-reference",
       "status": "verify-before-vendoring",
       "replacement_loc": 2500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "TermiX interop",
@@ -357,7 +460,9 @@
       "role": "competitor-reference",
       "status": "selected",
       "replacement_loc": 1500,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
       "capability": "license/SBOM tooling",
@@ -366,7 +471,26 @@
       "role": "compliance-tooling",
       "status": "selected",
       "replacement_loc": 10000,
-      "measurement": "conservative-estimate"
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
+    },
+    {
+      "capability": "ed25519 certificate signing primitives",
+      "repo": "pyca/cryptography",
+      "license": "Apache-2.0 OR BSD-3-Clause",
+      "role": "provenance-runtime",
+      "status": "selected",
+      "replacement_credit": true,
+      "replacement_loc": 1859,
+      "measurement": "scc-measured",
+      "version": "cryptography 50.0.2",
+      "measurement_paths": [
+        ".venv-judge/lib/python3.12/site-packages/cryptography/hazmat/primitives/asymmetric/ed25519.py",
+        ".venv-judge/lib/python3.12/site-packages/cryptography/hazmat/primitives/serialization"
+      ],
+      "measurement_rationale": "ed25519 primitive and key serialization modules directly consumed by certificate signing; unrelated cryptography backends and algorithms are not counted",
+      "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream"
     }
   ],
   "excluded": [

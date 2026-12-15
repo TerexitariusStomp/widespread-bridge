@@ -14,6 +14,9 @@ export interface JudgeSeatConfig {
   api_key_env?: string;
   headers_json_env?: string;
   provider?: "workers-ai" | "near-ai" | "openai-compatible";
+  /** Trusted operator-controlled OpenAI-compatible request fields, for
+   * example reasoning_effort or response_format. Secrets do not belong here. */
+  generation?: Record<string, unknown>;
 }
 
 export interface OpenAiSeatResult {
@@ -95,6 +98,7 @@ export async function callOpenAiSeat(
     temperature: 0,
     logprobs: true,
     top_logprobs: 8,
+    ...(seat.generation ?? {}),
   });
   const base = seat.base_url.replace(/\/$/, "");
   const timeoutMs = Math.max(1000, Number((env as { JUDGE_TIMEOUT_MS?: string }).JUDGE_TIMEOUT_MS ?? 30000) || 30000);

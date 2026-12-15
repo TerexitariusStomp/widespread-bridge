@@ -19,11 +19,11 @@ sha2 = "0.10"
 ic-cdk-timers = "0.12"
 bs58 = "0.5.1"
 base64 = "0.23.1"
-wasmi = "0.50"
+wasmi = "0.51"
 ic-http-certification = "4.0.1"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "digest", "pkcs8"] }
 hmac = "0.12.1"
-libsecp256k1 = "0.6.0"
+libsecp256k1 = "0.7.2"
 time = { version = "0.3", features = ["parsing"] }
 
 [dev-dependencies]

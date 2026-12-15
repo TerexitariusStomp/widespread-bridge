@@ -21,7 +21,7 @@ Current research the verifier encodes (sources cited):
 | Capability-dependent leniency; label-free FP/FN-weighted voting tracks oracle within 0.5pp (arXiv 2609.12002) | panel votes weighted by online error rates, not just jcal rolling accuracy | src/judge/panelVoteWeighted + recordVoteOutcome |
 | Exact-match overstates judge reliability; headline = Cohen's κ; test–retest >0.95 can coexist with position bias >0.10 (arXiv 2606.19544 MVVP (withdrawn 2026-11; κ-reporting remains standard psychometrics)) | adjudicator-change gate: report κ + AB/BA position-swap + ≥3 replications | dev-time protocol |
 | Round-robin judge assignment cancels additive judge offsets at single-judge cost (CyclicJudge, EMNLP 2026) | claim-hash-seeded seat-to-model rotation in adjudicatePanel | src/judge/cyclicSeat |
-| Multicalibration bounds all bias groups incl. unknown; self-preference quantified across 20 LLMs (CaLLM arXiv 2610.18108; 2604.22891) | (model x score-decile) buckets shrink reported strength toward realized rates | src/judge/multicalibratedScore |
+| Multicalibration research motivates group-aware calibration, but the shipped heuristic covers only observed model×score-decile buckets and does not bound unknown groups (CaLLM arXiv 2610.18108; 2604.22891) | bucketCalibratedScore shrinks reported strength toward realized rates only inside populated observed buckets | src/judge/bucketCalibratedScore |
 
 | Finding | Mechanism | Where |
 |---|---|---|

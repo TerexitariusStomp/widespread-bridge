@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { verdictMass, voirDireAttenuate, recordVoirDireDelta } from "../src/judge/index";
+import { verdictMass, pairedInterventionAttenuate, recordPairedInterventionDelta } from "../src/judge/index";
 import { adjudicateContest } from "../src/adjudicator";
 import type { Env } from "../src/types";
 
@@ -29,19 +29,19 @@ describe("verdictMass", () => {
   });
 });
 
-describe("voirDireAttenuate", () => {
+describe("pairedInterventionAttenuate", () => {
   it("mean when pair agrees", () => {
-    expect(voirDireAttenuate(0.8, 0.8)).toBeCloseTo(0.8);
+    expect(pairedInterventionAttenuate(0.8, 0.8)).toBeCloseTo(0.8);
   });
   it("attenuates by |delta| when pair disagrees", () => {
-    expect(voirDireAttenuate(0.9, 0.5)).toBeCloseTo(0.7 - 0.4 + 0.0); // mean .7 - .4
+    expect(pairedInterventionAttenuate(0.9, 0.5)).toBeCloseTo(0.7 - 0.4 + 0.0); // mean .7 - .4
   });
   it("floors at 0", () => {
-    expect(voirDireAttenuate(0.4, 0.1)).toBe(0);
+    expect(pairedInterventionAttenuate(0.4, 0.1)).toBe(0);
   });
 });
 
-describe("recordVoirDireDelta", () => {
+describe("recordPairedInterventionDelta", () => {
   it("rolls mean delta onto jcal without clobbering ece", async () => {
     const store = new Map<string, string>();
     store.set("jcal:m", JSON.stringify({ n: 5, ece: 0.1 }));
@@ -49,8 +49,8 @@ describe("recordVoirDireDelta", () => {
       get: async (k: string) => store.has(k) ? JSON.parse(store.get(k)!) : null,
       put: async (k: string, v: string) => { store.set(k, v); },
     } } as unknown as Env;
-    await recordVoirDireDelta(env, "m", 0.2);
-    await recordVoirDireDelta(env, "m", 0.4);
+    await recordPairedInterventionDelta(env, "m", 0.2);
+    await recordPairedInterventionDelta(env, "m", 0.4);
     const cal = JSON.parse(store.get("jcal:m")!);
     expect(cal.n).toBe(5);
     expect(cal.ece).toBe(0.1);

@@ -15,3 +15,6 @@ cryptography
 # agentdojo, garak, pyrit, spillway-guard.
 # Dataset repos without PyPI distributions are consumed as normalized JSONL
 # exports through wide_judge_harness.adapters, preserving attribution.
+
+openai
+httpx2

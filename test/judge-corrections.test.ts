@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   formatNormalize, panelVoteWeighted, cyclicSeat, voteOutcomeStats,
-  recordVoteOutcome, multicalibratedScore, recordCalibrationOutcome,
+  recordVoteOutcome, bucketCalibratedScore, recordCalibrationOutcome,
 } from "../src/judge/index";
 
 const KV = () => {
@@ -88,14 +88,14 @@ describe("cyclicSeat (CyclicJudge rotation)", () => {
   });
 });
 
-describe("multicalibratedScore + records", () => {
+describe("bucketCalibratedScore + records", () => {
   it("empty buckets return the raw score", async () => {
-    expect(await multicalibratedScore(env(), "m", 0.7)).toBe(0.7);
+    expect(await bucketCalibratedScore(env(), "m", 0.7)).toBe(0.7);
   });
   it("a well-populated bucket pulls the score toward observed rate", async () => {
     const e = env();
     for (let i = 0; i < 20; i++) await recordCalibrationOutcome(e, "m", 0.8, i < 4); // 20% realized
-    const out = await multicalibratedScore(e, "m", 0.85);
+    const out = await bucketCalibratedScore(e, "m", 0.85);
     expect(out).toBeLessThan(0.85);
     expect(out).toBeGreaterThan(0.2);
   });

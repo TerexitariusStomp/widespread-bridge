@@ -83,7 +83,7 @@ export interface Env {
   JUDGE_HEADERS_JSON?: string;
   /** OpenAI-compatible judge call timeout in milliseconds (default 30000). */
   JUDGE_TIMEOUT_MS?: string;
-  /** VoirDire paired-intervention scoring — "0" drops to single-call
+  /** Paired surface-intervention scoring — "0" drops to single-call
    * scoring (halves judge cost; loses nuisance-sensitivity attenuation). */
   VD_PAIRS?: string;
   /** Provider-favorable timeout for undecided mirror claims (default 7d). */
@@ -553,9 +553,9 @@ export interface Adjudication {
     sanitized_spans?: number; scores?: { candidate: number; score: number; acceptable: boolean }[] }[];
   /** Minority-veto fired — verdict was escalated rather than majority-decided. */
   panel_escalated?: boolean;
-  /** FP/FN-weighted panel strength (arXiv 2609.12002) after CaLLM-lite
-   *  decile calibration (arXiv 2610.18108) — a calibrated P(accept)
-   *  signal; the minority-veto verdict itself is never softened. */
+  /** FP/FN-weighted panel strength (arXiv 2609.12002) after observed
+   *  model×score-decile bucket calibration — a calibrated-strength signal;
+   *  the minority-veto verdict itself is never softened. */
   panel_weighted?: number;
   panel_weighted_raw?: number;
   /** MORE typed contribution estimate — per-dimension delta, model-estimated

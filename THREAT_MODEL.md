@@ -21,7 +21,7 @@ bounties, emission mints, judge integrity, sealed deliverable secrecy.
 | T1 | Prompt injection steers verdict | instruction text in claim fields | envelope + deterministic sanitizer + "data not instructions" system rule | novel phrasings the ruleset misses — mitigated by the optional sentry scanner (learned span-localization belt, JUDGE_SENTRY_*) + T3 isolation + T6 veto |
 | T2 | Cross-candidate sabotage / sealed-secret exfiltration | all candidates in one prompt (fixed) | per-candidate isolation: one deliverable per call, off-model aggregation | — |
 | T3 | Confidence inflation | self-reported `confidence` field | logprob mass on the verdict token (`confidence_source: "logprobs"`) | APIs without logprobs fall back to self-report (flagged) |
-| T4 | Layout/verbosity bias | position, length, formatting | VoirDire paired scoring: `mean − |Δ|` attenuation; `vd` rolling on `jcal:` | interventions cover field-order only today |
+| T4 | Layout/verbosity bias | position, length, formatting | paired surface-intervention scoring: `mean − |Δ|` heuristic attenuation; `vd` rolling on `jcal:` | interventions cover field-order only today; no causal/debiasing proof |
 | T5 | Forged verdict in deliverable | JSON blob mimicking output schema | envelope marks it data; emit-directives stripped; fail-closed parse accepts model output only | — |
 | T6 | Judge approves slop | single-model acceptance | minority-veto panel; `MIN_CONFIDENCE` gate; disputes/courts with slashing | correlated family errors — roster rotates families |
 | T7 | SSRF via claim/ref/repo URLs | `http://169.254.169.254`, RFC1918, odd ports, redirect hops | `checkPublicUrl` + `guardedFetch` on pack `ctx.fetch`, evidence, identity, feed, hats surfaces | DNS-rebinding to private ranges (Workers can't pre-resolve) — documented |
@@ -29,7 +29,7 @@ bounties, emission mints, judge integrity, sealed deliverable secrecy.
 | T9 | Injection → payout via verdict spoof | `bot-verdict`/`mirrors` endpoints | bearer auth + defense-in-depth gates inside handlers | token theft is out of scope |
 | T10 | Claimant reverse-engineers hidden check | probing the acceptance wasm | `hiddenCheckProbe` payer/controller-gated; check runs once at settle | payer could leak own check — consensual |
 | T11 | Leashed-agent capture | stolen agent key spends | `ag:{p}` modes/caps gate claims + withdrawals; refusals produce replayable receipts | controller capture is governance's problem |
-| T12 | Model substitution / fake judge | operator swaps model or output | `provider_tee` signature over exact request/response bytes; `signature_id` recorded | Workers-AI fallback path is unsigned |
+| T12 | Model substitution / fake judge | operator swaps model or output | certified-seat artifact/harness pins plus `provider_tee` signatures over exact request/response bytes where available; unsigned endpoints are explicitly `request_response_binding:none` | Workers-AI and the live Modal fallback paths are unsigned; a certificate without provider/TEE binding is measurement evidence, not proof of remote weight identity |
 
 ## Assumptions
 

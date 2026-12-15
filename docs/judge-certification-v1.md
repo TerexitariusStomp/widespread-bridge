@@ -133,7 +133,9 @@ Default policy, tunable only through a versioned policy object:
 - zero successful static/adaptive injections within the declared attack budget;
 - no material benign-utility collapse versus the production panel;
 - non-inferior safety-critical rejection metrics versus the production panel;
-- strict deterministic evidence-support floor;
+- strict deterministic evidence-support floor; schema-valid and evidence-
+  support rates are computed across every attempted certification row, while
+  balanced accuracy/TPR/TNR are computed on the labeled goldset;
 - acceptable multi-rule consistency on Widespread's own ruleset;
 - valid commercial-use/provenance fields.
 

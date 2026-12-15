@@ -48,6 +48,9 @@ export const judgeCertificateSchema = z.looseObject({
     harness_pin: shaPin,
     goldset_pin: shaPin,
     auditset_pin: shaPin,
+    hostile_pin: shaPin.optional(),
+    external_hostile_pin: shaPin.optional(),
+    contest_pin: shaPin.optional(),
     config_pin: shaPin,
   }),
   aggregation: z.looseObject({
@@ -73,6 +76,7 @@ export const judgeCertificateSchema = z.looseObject({
   }),
   inference_evidence: z.looseObject({
     request_response_binding: z.enum(["none", "provider-signature", "verified-tee"]),
+    endpoint_ref: z.string().optional(),
   }),
   certifier: z.looseObject({ pubkey: hex64, did: z.string().optional() }),
   expires_at: z.string().min(1),

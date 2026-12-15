@@ -10,7 +10,7 @@ const root = process.cwd();
 const ledgerPath = join(root, "docs/oss-ledger.json");
 const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
 const policy = ledger.policy;
-const exts = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".rs"]);
+const exts = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".rs", ".sh"]);
 const skipDirs = new Set(["node_modules", ".git", "target", "dist", "__pycache__"]);
 
 function extname(p) {
@@ -40,6 +40,20 @@ function fallbackCount(file) {
   }
   return n;
 }
+function sccCount(paths) {
+  if (!paths.length) return 0;
+  const local = join(root, ".tools/bin/scc");
+  const bin = existsSync(local) ? local : "scc";
+  try {
+    const out = execFileSync(bin, ["--format", "json", ...paths], {
+      cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    });
+    return JSON.parse(out).reduce((sum, row) => sum + (Number(row.Code) || 0), 0);
+  } catch {
+    return null;
+  }
+}
+
 function countPath(rel) {
   const abs = join(root, rel);
   const files = walk(abs);
@@ -83,7 +97,8 @@ function underCustomPath(file, rel) {
 const untracked = untrackedFiles();
 const counts = ledger.custom_paths.map((rel) => {
   const newFiles = untracked.filter((f) => underCustomPath(f, rel));
-  const untrackedLoc = newFiles.reduce((a, f) => a + fallbackCount(join(root, f)), 0);
+  const untrackedScc = sccCount(newFiles.map((f) => join(root, f)));
+  const untrackedLoc = untrackedScc ?? newFiles.reduce((a, f) => a + fallbackCount(join(root, f)), 0);
   const trackedLoc = trackedAddedCount(rel);
   return {
     path: rel,
@@ -94,23 +109,29 @@ const counts = ledger.custom_paths.map((rel) => {
   };
 });
 const customLoc = counts.reduce((a, c) => a + c.loc, 0);
-const replacementLoc = ledger.entries
-  .filter((e) => e.status !== "excluded")
+const currentCustomSccLoc = sccCount(ledger.custom_paths.map((rel) => join(root, rel)));
+const replacementEntries = ledger.entries.filter((e) => e.replacement_credit === true);
+const replacementLoc = replacementEntries
   .reduce((a, e) => a + (Number(e.replacement_loc) || 0), 0);
 const ratio = customLoc / Math.max(1, customLoc + replacementLoc);
 const licenses = new Set(ledger.entries.map((e) => e.license));
 const badLicense = ledger.entries.find((e) =>
   /non-commercial|cc-by-nc|noassertion|unknown/i.test(e.license ?? ""));
-const unmeasured = ledger.entries.filter((e) => e.measurement !== "scc-measured");
+const unmeasured = replacementEntries.filter((e) => e.measurement !== "scc-measured");
 
 const report = {
   customLoc,
+  currentCustomSccLoc,
+  locMeasurement: currentCustomSccLoc == null
+    ? "git-delta fallback; scc unavailable"
+    : "git-delta gate; scc current-path measurement plus scc untracked-file measurement",
   replacementLoc,
   ratio: Number(ratio.toFixed(6)),
   customLocHardCap: policy.custom_loc_hard_cap,
   customRatioMax: policy.custom_ratio_max,
   counts: counts.filter((c) => !c.missing || c.files > 0),
   entryCount: ledger.entries.length,
+  replacementEntryCount: replacementEntries.length,
   excludedCount: ledger.excluded.length,
   licenses: [...licenses].sort(),
   unmeasuredReplacements: unmeasured.map((e) => e.repo),

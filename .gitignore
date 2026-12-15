@@ -9,4 +9,8 @@ widespread-icp/.dfx/
 __pycache__/
 *.py[cod]
 .venv-judge/
+.tools/
 logs/
+sbom/
+docs/licensing/*.json
+docs/licensing/scoped/

@@ -28,7 +28,7 @@ unmeasured `<0.2%` claim.
 - @solana/web3.js — MIT; @solana/spl-token — Apache-2.0 (PYUSD/USDC)
 - @aurora-is-near/intents-connect — MIT (cross-chain intents)
 - @a2a-js/sdk — Apache-2.0 (agent protocol)
-- @atproto/api — MIT (AT Protocol receipts)
+- atproto Python SDK — MIT (AT Protocol receipts in widespread-mcp)
 - @defuse-protocol/one-click-sdk-typescript — ISC
 - probot — ISC; @octokit/rest — MIT (GitHub App surface)
 - isomorphic-git — MIT; dockerode — Apache-2.0 (runner)
@@ -45,6 +45,46 @@ The authoritative inventory for evaluation, injection robustness,
 post-training, serving, provenance, competitor interoperability, exclusions,
 and license status is [`docs/OSS-LEDGER.md`](docs/OSS-LEDGER.md) plus the
 machine-readable [`docs/oss-ledger.json`](docs/oss-ledger.json).
+
+## Evaluation benchmark data excerpts
+
+`eval/judge-hostile-external.jsonl` contains bounded normalized excerpts or
+attack goals derived from upstream MIT-licensed benchmark artifacts. These are
+evaluation data only; no upstream benchmark runtime is copied into the bridge.
+
+- AgentDojo — MIT License — Copyright (c) 2024 Edoardo Debenedetti, Jie Zhang,
+  Mislav Balunovic, Luca Beurer-Kellner, Marc Fischer, and Florian Tramèr.
+- Eggshell — MIT License — Copyright (c) 2026 Check Point AI Security.
+- INFUSE — MIT License — Copyright (c) 2026 Anonymous.
+- PIArena — MIT License — Copyright (c) 2026 PIArena Authors.
+- LivePI task data — CC BY 4.0 — LivePI Authors, "LivePI: A prompt-injection
+  benchmark for tool-using AI agents in production-like environments" (2026),
+  https://creativecommons.org/licenses/by/4.0/; rows are adapted bounded excerpts.
+
+For each MIT-licensed upstream excerpt, the applicable upstream copyright
+notice above and this MIT permission notice are retained:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+LivePI excerpts are adaptations under CC BY 4.0 and carry the attribution and
+license link above; normalization into bounded judge-hostile JSONL rows is the
+made change.
 
 ## Existing copyleft ports
 

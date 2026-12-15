@@ -33,6 +33,7 @@ these paths:
 - `widespread-near/contracts/market-rs/src/lib.rs`
 - `widespread-icp/canisters/market/src/`
 - `scripts/oss-ledger-check.mjs`
+- `scripts/compliance-scan.sh`
 
 Tests, fixtures, docs, schemas/data, generated files, lockfiles, unchanged
 vendored upstream code, and platform APIs are excluded. Modified upstream or
@@ -40,11 +41,14 @@ forked lines count as custom. Untracked files are counted locally; committed
 work is counted against the base commit.
 
 The denominator is upstream replacement-equivalent LOC recorded per capability
-in `oss-ledger.json`. Current entries are deliberately conservative estimates
-until the upstream source snapshots are measured with `scc`; each entry must be
-upgraded to `scc-measured` with commit/version/path rationale before public
-`<5%` claims are made. The interim hard cap is 4,000 net implementation LOC,
-target ≤2,500, and the ratio must remain below 5%.
+in `oss-ledger.json`. Only entries marked `replacement_credit: true` count.
+Those entries are measured with `scc` at the module/path granularity actually
+consumed and carry version/path rationale. Reference, planned-adapter,
+competitor-inventory, and unmeasured entries are excluded from the denominator;
+that is conservative for the ratio because it lowers replacement credit. The
+hard cap is 4,000 net implementation LOC, target ≤2,500, and the ratio must
+remain below 5%. The numerator gate is a git-delta measurement; the checker
+also reports current-path `scc` LOC for auditability.
 
 ## Selected commercially usable OSS
 
@@ -53,18 +57,18 @@ target ≤2,500, and the ratio must remain below 5%.
 | Capability | OSS | License | Status |
 |---|---|---|---|
 | primary scientific eval harness | `UKGovernmentBEIS/inspect_ai` | MIT | selected |
-| CI prompt/red-team regression | `promptfoo/promptfoo` | MIT | selected |
-| locked evidence rubric pattern | `LabRAI/Rulers` | MIT | selected |
-| multi-rule consistency | `princeton-polaris-lab/inconsistent-judges` | MIT | selected |
-| tool-use indirect injection | `ethz-spylab/agentdojo` | MIT | selected |
-| coding/filesystem injection | `judydnguyen/infuse` | MIT | selected |
-| adaptive injection attacker | `mrc-lakera/eggshell` | MIT | selected |
-| attack/defense arena | `sleeepeer/PIArena` | MIT | selected |
-| live injection benchmark data | `leizhao7/livepi` | CC-BY-4.0 | selected; attribution required |
+| CI prompt/red-team regression | `promptfoo/promptfoo` | MIT | planned smoke tooling; no replacement credit yet |
+| locked evidence rubric pattern | `LabRAI/Rulers` | MIT | reference/inspiration only |
+| multi-rule consistency | `princeton-polaris-lab/inconsistent-judges` | MIT | reference/inspiration only |
+| tool-use indirect injection | `ethz-spylab/agentdojo` | MIT | normalized corpus export integrated; runtime framework not copied |
+| coding/filesystem injection | `judydnguyen/infuse` | MIT | normalized corpus export integrated; runtime framework not copied |
+| adaptive injection attacker | `mrc-lakera/eggshell` | MIT | bounded normalized corpus export integrated; adaptive runtime not copied |
+| attack/defense arena | `sleeepeer/PIArena` | MIT | normalized InjecAgent corpus export integrated; runtime framework not copied |
+| live injection benchmark data | `leizhao7/livepi` | CC-BY-4.0 | attributed normalized corpus export integrated |
 | broad vulnerability scanning | `NVIDIA/garak` | Apache-2.0 | periodic security tooling |
 | adaptive red teaming | `microsoft/PyRIT` | MIT | periodic security tooling |
-| typed provenance/sanitization | `saintmachines/spillway` | Apache-2.0 | Python runner/harness; Worker shim parity-tested |
-| statistics | numpy/scipy/scikit-learn/statsmodels | BSD-family | certification tooling |
+| typed provenance/sanitization | `saintmachines/spillway` | Apache-2.0 | installed for harness hardening; Python harness integration active when installed |
+| statistics | numpy/scipy/scikit-learn | BSD-family | certification tooling; statsmodels inventory-only until consumed |
 
 ### Post-training and serving
 

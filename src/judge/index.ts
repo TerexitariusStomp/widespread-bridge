@@ -81,18 +81,16 @@ export async function recordJudgeOutcome(env: Env, model: string, confidence: nu
   await env.CLAIMS.put(`jcal:${model}`, JSON.stringify({ ...cal, n, ece }));
 }
 
-/** VoirDire counterfactual debiasing (arXiv 2611.00491): score each
- * target under a paired surface-attribute intervention (prompt-layout
- * permutation — the "who" stays fixed, the "how it's presented" flips).
- * |s1−s2| measures the judge's sensitivity along a nuisance direction;
- * attenuation = mean − κ·|delta| pulls nuisance-sensitive scores toward
- * the floor so order/layout-driven confidence can't win a contest.
- * Rolling mean delta lands on jcal: as `vd` — a judge whose deltas stay
- * high is flagged as surface-sensitive, not precise. */
-export function voirDireAttenuate(s1: number, s2: number, kappa = 1): number {
+/** Paired surface-intervention attenuation: score each target under a
+ * prompt-layout permutation (the "who" stays fixed, the "how it's
+ * presented" flips). |s1−s2| is a nuisance-sensitivity measurement and
+ * mean − κ·|delta| is a conservative heuristic, not a claim of full
+ * counterfactual debiasing or causal certification. Rolling mean delta
+ * lands on jcal: as `vd` for backward-compatible telemetry. */
+export function pairedInterventionAttenuate(s1: number, s2: number, kappa = 1): number {
   return Math.max(0, Math.min(1, (s1 + s2) / 2 - kappa * Math.abs(s1 - s2)));
 }
-export async function recordVoirDireDelta(env: Env, model: string, delta: number): Promise<void> {
+export async function recordPairedInterventionDelta(env: Env, model: string, delta: number): Promise<void> {
   const cal = (await env.CLAIMS.get(`jcal:${model}`, "json").catch(() => null)) as
     { n?: number; ece?: number; vd?: number; vd_n?: number } | null;
   const vdN = (cal?.vd_n ?? 0) + 1;
@@ -232,13 +230,13 @@ export function cyclicSeat(roster: string[], seat: number, seedText: string): st
   return roster[(seat + h) % roster.length];
 }
 
-/** CaLLM-lite multicalibration (arXiv 2610.18108): bounds ALL bias
- * groups incl. unknown ones — post-hoc group = (model, score decile).
- * Pulls a raw panel score toward the realized accept-rate in its
- * bucket; weight grows with bucket support (n/(n+8) shrinkage — small
- * samples can't overcorrect). The verdict floor is untouched; this
- * calibrates the reported strength. */
-export async function multicalibratedScore(
+/** Observed-bucket calibration, not full multicalibration: the only
+ * post-hoc groups are (model, score decile), so this cannot bound unknown
+ * or intersectional bias groups. It pulls a raw panel score toward the
+ * realized accept-rate in its bucket; weight grows with bucket support
+ * (n/(n+8) shrinkage — small samples can't overcorrect). The verdict
+ * floor is untouched; this calibrates only the reported strength. */
+export async function bucketCalibratedScore(
   env: Env, model: string, raw: number,
 ): Promise<number> {
   const cal = (await env.CLAIMS.get(`mcal:${model}`, "json").catch(() => null)) as
