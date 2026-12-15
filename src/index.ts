@@ -27,7 +27,8 @@ import { hatsOrg, hatsHat, hatsStanceCheck, hatsOpportunities,
          ERC8004_REGISTRIES } from "./hats";
 import { nearView, listOnchainMarkets } from "./near";
 import { nearViewCall } from "./nearops";
-import { oracleEnv, oracleVote, signVerdict } from "./oracle";
+import { oracleEnv, oracleVote, signVerdict, signVerdictV2, type VerdictV2Pins } from "./oracle";
+import { verifyJudgeCertificate, trustedCertifiers } from "./judge/certification";
 import { scanOnchain, scanMirrorPayouts } from "./onchainscan";
 import { handleMcpRequest } from "./mcp";
 import { OPENAPI, LLMS_TXT, SKILL_MD, INSTALL_HTML, PRIVACY_HTML, TERMS_HTML, ROBOTS_TXT, HOME_MD, DOCS_MD } from "./docs";
@@ -337,6 +338,61 @@ app.get("/api/oracles", async (c) => {
   ]);
   return json({ oracles, verdicts });
 });
+// Certified-judge roster. Publishing is admin-gated in this rollout phase;
+// the certificate itself remains portable and independently verifiable.
+app.get("/api/judge/certs", async (c) => {
+  const listed = await c.env.CLAIMS.list({ prefix: "judgecert:" }).catch(() => ({ keys: [] as { name: string }[] }));
+  const trusted = trustedCertifiers(c.env);
+  const certs = [];
+  for (const k of listed.keys ?? []) {
+    if (k.name.includes("revoked")) continue;
+    const raw = await c.env.CLAIMS.get(k.name, "json").catch(() => null);
+    const vr = raw ? await verifyJudgeCertificate(raw, { trustedCertifiers: trusted }) : null;
+    certs.push({
+      seat: k.name.slice("judgecert:".length),
+      cert_pin: vr?.certPin ?? null,
+      valid: vr?.ok ?? false,
+      errors: vr?.errors ?? ["missing or invalid json"],
+      model: (raw as { model?: { model_id?: string } } | null)?.model?.model_id ?? null,
+      artifact_pin: (raw as { model?: { artifact_pin?: string } } | null)?.model?.artifact_pin ?? null,
+      artifact_license: (raw as { model?: { artifact_license?: string } } | null)?.model?.artifact_license ?? null,
+    });
+  }
+  return json({ required: c.env.JUDGE_REQUIRE_CERT === "1" || c.env.JUDGE_REQUIRE_CERT === "true", trusted_certifiers: trusted, certs });
+});
+
+app.post("/api/judge/certs", async (c) => {
+  if (!isAuthorized(c.req.raw, c.env)) return bad("unauthorized", 401);
+  const cert = await c.req.json().catch(() => null);
+  if (!cert) return bad("need certificate json", 400);
+  const trusted = trustedCertifiers(c.env);
+  if (!trusted.length) return bad("JUDGE_CERTIFIERS not configured", 503);
+  const vr = await verifyJudgeCertificate(cert, { trustedCertifiers: trusted });
+  if (!vr.ok || !vr.cert || !vr.certPin) return bad(`invalid certificate: ${vr.errors.join("; ")}`, 400);
+  const seat = vr.cert.seat_pubkey.toLowerCase();
+  if (await c.env.CLAIMS.get(`judgecert-revoked:${seat}`).catch(() => null)) {
+    return bad("certificate seat is revoked", 409);
+  }
+  await c.env.CLAIMS.put(`judgecert:${seat}`, JSON.stringify(vr.cert));
+  const { emitEvent } = await import("./events");
+  const event = await emitEvent(c.env, "judge_cert_publish", seat, vr.cert);
+  return json({ published: true, seat, cert_pin: vr.certPin, event: event?.hash ?? null });
+});
+
+app.post("/api/judge/certs/revoke", async (c) => {
+  if (!isAuthorized(c.req.raw, c.env)) return bad("unauthorized", 401);
+  const body = (await c.req.json().catch(() => ({}))) as { seat_pubkey?: string; reason?: string };
+  const seat = body.seat_pubkey?.toLowerCase() ?? "";
+  if (!/^[0-9a-f]{64}$/.test(seat)) return bad("need 64-hex seat_pubkey", 400);
+  const existing = await c.env.CLAIMS.get(`judgecert:${seat}`, "json").catch(() => null);
+  const tombstone = JSON.stringify({ seat, reason: body.reason ?? "revoked", revoked_at: new Date().toISOString() });
+  await c.env.CLAIMS.put(`judgecert-revoked:${seat}`, tombstone);
+  await c.env.CLAIMS.delete(`judgecert:${seat}`);
+  const { emitEvent } = await import("./events");
+  const event = await emitEvent(c.env, "judge_cert_revoke", seat, { seat, reason: body.reason ?? "revoked", had_cert: !!existing });
+  return json({ revoked: true, seat, event: event?.hash ?? null });
+});
+
 // Cast THIS oracle seat's on-chain vote (admin-gated — an operator's
 // own judgment, never caller-supplied verdicts). submitVerdict from
 // the registered owner account + release when quorumM accepts align.
@@ -345,18 +401,29 @@ app.post("/api/oracle/vote", async (c) => {
   const v = (await c.req.json().catch(() => ({}))) as {
     market_id?: string; claim_id?: string; claim_hash?: string;
     verdict?: "accept" | "reject";
+    verdict_pins?: VerdictV2Pins;
   };
   if (!v.market_id || !v.verdict || (!v.claim_id && !v.claim_hash)) {
     return bad("need market_id, verdict, and claim_id or claim_hash", 400);
   }
   const oc = oracleEnv(c.env as Parameters<typeof oracleEnv>[0]);
   if (!oc?.accountId || !oc.secretKey) return bad("oracle not configured", 503);
-  const { sig } = await signVerdict(oc, v.market_id,
-    v.claim_hash ?? v.claim_id ?? "", v.verdict,
-    String(Date.now())).catch(() => ({ sig: "", pubkey: "" }));
+  const market = await nearViewCall(c.env, oc.contract, "getMarket", { marketId: v.market_id })
+    .catch(() => null) as { deadline?: unknown } | null;
+  const dl = market?.deadline;
+  const deadline = dl == null ? "" : typeof dl === "string" ? dl : String(dl);
+  const pins = v.verdict_pins && v.verdict_pins.modelPin && v.verdict_pins.certPin &&
+    v.verdict_pins.harnessPin && v.verdict_pins.rubricPin && v.verdict_pins.tracePin
+    ? v.verdict_pins : null;
+  const { sig } = pins
+    ? await signVerdictV2(oc, v.market_id, v.claim_hash ?? v.claim_id ?? "", v.verdict, deadline, pins)
+        .catch(() => ({ sig: "", pubkey: "" }))
+    : await signVerdict(oc, v.market_id, v.claim_hash ?? v.claim_id ?? "", v.verdict,
+        deadline).catch(() => ({ sig: "", pubkey: "" }));
   const result = await oracleVote(c.env, oc, {
     marketId: v.market_id, claimId: v.claim_id, claimHash: v.claim_hash,
     verdict: v.verdict, verdictSig: sig || undefined,
+    verdictPins: pins ?? undefined,
   });
   return json(result, result.voted ? 200 : 409);
 });

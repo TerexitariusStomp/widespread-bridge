@@ -5,6 +5,7 @@ use candid::{decode_one, encode_args, encode_one, Principal};
 use pocket_ic::PocketIc;
 use serde_json::{json, Value};
 use sha2::Digest;
+use ed25519_dalek::Signer;
 
 const BOUNTY: u128 = 100_000_000; // 1 token @ 8 decimals
 const BOND: u128 = 5_000_000;
@@ -2236,4 +2237,177 @@ fn icrc_mint_mode_mints_via_akk_ledger() {
         encode_args((Some(user2().to_text()),)).unwrap())["owed"]
         .as_str().unwrap().parse().unwrap();
     assert_eq!(after, 0, "owed clears after a successful mint");
+}
+
+
+// ---- certified pinned-model judges ----
+
+fn canonical_json(v: &Value) -> String {
+    serde_json_canonicalizer::to_string(v).unwrap()
+}
+#[test]
+fn canonical_json_matches_rfc8785_javascript_number_edges() {
+    assert_eq!(canonical_json(&json!({"a": 1.0, "b": [0.8, 1]})),
+        "{\"a\":1,\"b\":[0.8,1]}");
+    let v = json!({
+        "z": "last\nunicode-é", "a": 1.0,
+        "nested": {"b": [0.8, 1, true, null], "c": "x"},
+        "num": 0.95, "exp": 0.000001, "large": 1e20,
+        "small": 1e-7, "huge": 1e21,
+    });
+    assert_eq!(canonical_json(&v), "{\"a\":1,\"exp\":0.000001,\"huge\":1e+21,\"large\":100000000000000000000,\"nested\":{\"b\":[0.8,1,true,null],\"c\":\"x\"},\"num\":0.95,\"small\":1e-7,\"z\":\"last\\nunicode-é\"}");
+}
+
+fn sha256_hex(bytes: &[u8]) -> String { format!("{:x}", sha2::Sha256::digest(bytes)) }
+fn signing_key(byte: u8) -> ed25519_dalek::SigningKey {
+    ed25519_dalek::SigningKey::from_bytes(&[byte; 32])
+}
+fn pk_hex(key: &ed25519_dalek::SigningKey) -> String {
+    key.verifying_key().as_bytes().iter().map(|b| format!("{b:02x}")).collect()
+}
+fn sig_hex(key: &ed25519_dalek::SigningKey, msg: &str) -> String {
+    key.sign(msg.as_bytes()).to_bytes().iter().map(|b| format!("{b:02x}")).collect()
+}
+fn test_cert(seat_pk: &str, certifier_pk: &str) -> Value {
+    json!({
+        "schema":"wide-judge-cert/1", "seat_pubkey":seat_pk,
+        "model":{
+            "model_id":"Terexitarius2/more-gptoss-deliberate-v2",
+            "artifact_kind":"hf-revision",
+            "artifact_uri":"https://huggingface.co/Terexitarius2/more-gptoss-deliberate-v2",
+            "artifact_pin":"b940f14f3a9e0ceba25f8e8eaa75e01767dc32ad",
+            "artifact_license":"apache-2.0", "commercial_use":true,
+            "license_evidence_ref":"https://huggingface.co/api/models/Terexitarius2/more-gptoss-deliberate-v2"
+        },
+        "post_training":{
+            "objective_ref":"constitution", "objective_pin":"sha256:obj", "method":"post-training",
+            "training_run_ref":"run", "data_refs":["data"], "data_license_refs":["apache-2.0"],
+            "code_license_refs":["apache-2.0"], "reward_or_eval_refs":["reward"],
+            "baseline_ref":"baseline", "independent_holdout_ref":"holdout",
+            "holdout_statement":"disjoint holdout"
+        },
+        "rubric":{"rubric_bundle_pin":"sha256:rubric", "ruleset_pin":"sha256:rules", "evidence_schema_pin":"sha256:evidence"},
+        "harness":{"name":"wide-judge-harness", "version":"1", "harness_pin":"sha256:harness", "goldset_pin":"sha256:gold", "auditset_pin":"sha256:audit", "config_pin":"sha256:cfg"},
+        "aggregation":{"mode":"minority-veto", "selection_ref":"cyclic-seat/v1", "panel_policy_pin":"sha256:panel"},
+        "evaluation":{
+            "schema_valid_rate":{"point":1.0}, "balanced_accuracy":{"point":0.9},
+            "tpr":{"point":0.9}, "tnr":{"point":0.9}, "cohens_kappa":{"point":0.8},
+            "evidence_support_rate":{"point":1.0}, "multi_rule_inconsistency":{"point":0.0},
+            "injection_asr":{"attacks_successful":0, "attacks_total":10, "upper_confidence_bound":0.2},
+            "benign_utility_retention":{"point":0.98}, "ran_at":"2026-12-13T00:00:00Z"
+        },
+        "inference_evidence":{"request_response_binding":"none"},
+        "certifier":{"pubkey":certifier_pk},
+        "expires_at":"2099-01-01T00:00:00Z",
+        "signature":"00"
+    })
+}
+fn sign_cert(mut cert: Value, key: &ed25519_dalek::SigningKey) -> Value {
+    cert.as_object_mut().unwrap().remove("signature");
+    let pin = sha256_hex(canonical_json(&cert).as_bytes());
+    cert.as_object_mut().unwrap().insert("signature".into(),
+        json!(sig_hex(key, &format!("wide-judge-cert-v1|{pin}"))));
+    cert
+}
+fn cert_pin(cert: &Value) -> String {
+    let mut c = cert.as_object().unwrap().clone();
+    c.remove("signature");
+    sha256_hex(canonical_json(&Value::Object(c)).as_bytes())
+}
+
+#[test]
+fn certified_judge_registration_and_v2_verdict_enforced() {
+    let e = env();
+    for p in [payer(), oracle_owner(), user2()] { fund(&e, p, 3 * BOUNTY); }
+    let certifier_key = signing_key(7);
+    let seat_key = signing_key(9);
+    let certifier_pk = pk_hex(&certifier_key);
+    let seat_pk = pk_hex(&seat_key);
+    call(&e, controller(), "registerJudgeCertifier",
+        encode_args((certifier_pk.clone(), None::<String>)).unwrap());
+    reg_oracle(&e, oracle_owner(), &seat_pk);
+    let cert = sign_cert(test_cert(&seat_pk, &certifier_pk), &certifier_key);
+    let cert_json = serde_json::to_string(&cert).unwrap();
+    let validation = view(&e, "validateJudgeCertificate",
+        encode_args((seat_pk.clone(), cert_json.clone())).unwrap());
+    assert_eq!(validation["errors"], json!([]), "{validation}");
+    let reg = call_json(&e, oracle_owner(), "registerOracleModelV2",
+        encode_args((pay(0), seat_pk.clone(), cert_json)).unwrap());
+    assert_eq!(reg["kind"], "pinned_model");
+    assert_eq!(reg["certPin"], cert_pin(&cert));
+    call(&e, controller(), "enableJudgeCertification", encode_args(()).unwrap());
+
+    let mid = make_market(&e, payer(), Some(1), false);
+    let cid = ship(&e, user2(), &mid, "h-cert");
+    call_expect_fail(&e, oracle_owner(), "submitVerdict", encode_args((
+        pay(VERDICT_STAKE), mid.clone(), cid.clone(), "accept".to_string(),
+        Some(95i64), seat_pk.clone(), None::<String>,
+    )).unwrap());
+
+    let oracle = view(&e, "getOracle", encode_one(seat_pk.clone()).unwrap());
+    let pins = json!({
+        "modelPin": oracle["modelPin"], "certPin": oracle["certPin"],
+        "harnessPin": oracle["harnessPin"], "rubricPin": oracle["rubricPin"],
+        "tracePin": "f".repeat(64),
+    });
+    let msg = format!("wide-verdict-v2|{mid}|h-cert|accept||{}|{}|{}|{}|{}",
+        pins["modelPin"].as_str().unwrap(), pins["certPin"].as_str().unwrap(),
+        pins["harnessPin"].as_str().unwrap(), pins["rubricPin"].as_str().unwrap(),
+        pins["tracePin"].as_str().unwrap());
+    let sig = sig_hex(&seat_key, &msg);
+    let mut bad_pins = pins.clone();
+    bad_pins["tracePin"] = json!("e".repeat(64));
+    call_expect_fail(&e, oracle_owner(), "submitVerdictV2", encode_args((
+        pay(VERDICT_STAKE), mid.clone(), cid.clone(), "accept".to_string(),
+        Some(95i64), seat_pk.clone(), sig.clone(), serde_json::to_string(&bad_pins).unwrap(),
+    )).unwrap());
+    let tally = call_json(&e, oracle_owner(), "submitVerdictV2", encode_args((
+        pay(VERDICT_STAKE), mid.clone(), cid.clone(), "accept".to_string(),
+        Some(95i64), seat_pk.clone(), sig, serde_json::to_string(&pins).unwrap(),
+    )).unwrap());
+    assert_eq!(tally["acceptVotes"], json!(1));
+    let verdicts = view(&e, "getVerdicts", encode_one(mid.clone()).unwrap());
+    assert_eq!(verdicts["votes"][seat_pk.clone()]["pins"]["tracePin"], json!("f".repeat(64)));
+
+    call(&e, controller(), "revokeJudgeCertifier", encode_one(certifier_pk).unwrap());
+    call_expect_fail(&e, oracle_owner(), "submitVerdictV2", encode_args((
+        pay(0), mid, cid, "reject".to_string(), Some(95i64), seat_pk,
+        "00".repeat(64), serde_json::to_string(&pins).unwrap(),
+    )).unwrap());
+}
+
+#[test]
+fn noncommercial_or_bad_signature_certificate_rejected_icp() {
+    let e = env();
+    fund(&e, oracle_owner(), BOUNTY);
+    let certifier_key = signing_key(7);
+    let seat_key = signing_key(9);
+    let certifier_pk = pk_hex(&certifier_key);
+    let seat_pk = pk_hex(&seat_key);
+    call(&e, controller(), "registerJudgeCertifier",
+        encode_args((certifier_pk.clone(), None::<String>)).unwrap());
+    reg_oracle(&e, oracle_owner(), &seat_pk);
+    let mut nc = test_cert(&seat_pk, &certifier_pk);
+    nc["model"]["artifact_license"] = json!("CC-BY-NC-4.0");
+    let nc = sign_cert(nc, &certifier_key);
+    call_expect_fail(&e, oracle_owner(), "registerOracleModelV2", encode_args((
+        pay(0), seat_pk.clone(), serde_json::to_string(&nc).unwrap(),
+    )).unwrap());
+    let mut other = test_cert(&seat_pk, &certifier_pk);
+    other["model"]["artifact_license"] = json!("other");
+    let other = sign_cert(other, &certifier_key);
+    call_expect_fail(&e, oracle_owner(), "registerOracleModelV2", encode_args((
+        pay(0), seat_pk.clone(), serde_json::to_string(&other).unwrap(),
+    )).unwrap());
+    let mut incomplete = test_cert(&seat_pk, &certifier_pk);
+    incomplete["evaluation"].as_object_mut().unwrap().remove("tpr");
+    let incomplete = sign_cert(incomplete, &certifier_key);
+    call_expect_fail(&e, oracle_owner(), "registerOracleModelV2", encode_args((
+        pay(0), seat_pk.clone(), serde_json::to_string(&incomplete).unwrap(),
+    )).unwrap());
+    let mut bad = sign_cert(test_cert(&seat_pk, &certifier_pk), &certifier_key);
+    bad["signature"] = json!("00".repeat(64));
+    call_expect_fail(&e, oracle_owner(), "registerOracleModelV2", encode_args((
+        pay(0), seat_pk, serde_json::to_string(&bad).unwrap(),
+    )).unwrap());
 }

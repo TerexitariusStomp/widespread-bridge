@@ -3,7 +3,8 @@
 import { adjudicate, adjudicatePanel } from "./adjudicator";
 import { rep8004For } from "./rep8004";
 import { crosscheck, findDerivative, gatherCommitEvidence, laterUpstreamFingerprints, upstreamFor } from "./evidence";
-import { oracleEnv, signVerdict } from "./oracle";
+import { oracleEnv, signVerdict, signVerdictV2 } from "./oracle";
+import { nearViewCall } from "./nearops";
 import { forgeFor } from "./forges";
 import { attestClaim } from "./ecosystem";
 import { getBounty, getRecord, putRecord } from "./store";
@@ -315,14 +316,27 @@ export async function runReview(
     ORACLE_SEED_HEX?: string; ORACLE_PUBKEY_HEX?: string;
   });
   if (oracle && accepted && claim.commits?.length) {
-    const { sig } = await signVerdict(
-      oracle,
-      claim.work_id ?? String(seq),
-      entry.hash ?? "",
-      "accept",
-      String(bounty?.work_id ?? ""),
-    ).catch(() => ({ sig: "", pubkey: "" }));
-    if (sig) adjudication.oracle_verdict_sig = sig;
+    const marketId = claim.work_id ?? String(seq);
+    const market = await nearViewCall(env as never, oracle.contract, "getMarket", { marketId })
+      .catch(() => null) as { deadline?: unknown } | null;
+    const dl = market?.deadline;
+    const deadline = dl == null ? "" : typeof dl === "string" ? dl : String(dl);
+    const pins = adjudication.artifact_pin && adjudication.cert_pin && adjudication.harness_pin &&
+      adjudication.rubric_bundle_pin && adjudication.trace_pin
+      ? {
+          modelPin: adjudication.artifact_pin,
+          certPin: adjudication.cert_pin,
+          harnessPin: adjudication.harness_pin,
+          rubricPin: adjudication.rubric_bundle_pin,
+          tracePin: adjudication.trace_pin,
+        }
+      : null;
+    const signed = pins
+      ? await signVerdictV2(oracle, marketId, entry.hash ?? "", "accept", deadline, pins)
+          .catch(() => ({ sig: "", pubkey: "" }))
+      : await signVerdict(oracle, marketId, entry.hash ?? "", "accept", deadline)
+          .catch(() => ({ sig: "", pubkey: "" }));
+    if (signed.sig) adjudication.oracle_verdict_sig = signed.sig;
   }
 
   // Sigstore/Rekor: pin the claimed commit into the public transparency log.

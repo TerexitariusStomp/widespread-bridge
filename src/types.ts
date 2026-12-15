@@ -26,6 +26,8 @@ export interface Env {
   NEAR_AI_API_KEY?: string;
   NEAR_AI_BASE?: string;
   NEAR_AI_MODEL?: string;
+  /** Require byte-exact verified provider-TEE receipts for NEAR AI judge calls. */
+  NEAR_AI_REQUIRE_TEE?: string;
   // Unified bounty feed — source credentials + watchlists (all optional;
   // each source degrades independently when unset/unreachable)
   GITHUB_TOKEN?: string;
@@ -69,6 +71,18 @@ export interface Env {
    * seat count — adjudicatePanel draws blind + minority-veto. */
   PANEL_MODELS?: string;
   PANEL_SEATS?: string;
+  /** Structured evaluator seats: JSON array of {model,base_url,api_key_env,
+   * provider}; PANEL_MODELS remains the legacy convenience form. */
+  PANEL_SEAT_CONFIG?: string;
+  /** "1"/true: only seats with valid wide-judge-cert/1 certificates may
+   * decide escrow. Staged rollout keeps this false until migration. */
+  JUDGE_REQUIRE_CERT?: string;
+  /** Comma-separated trusted certifier ed25519 pubkeys (lowercase hex). */
+  JUDGE_CERTIFIERS?: string;
+  /** Optional extra JSON headers for OpenAI-compatible judge endpoints. */
+  JUDGE_HEADERS_JSON?: string;
+  /** OpenAI-compatible judge call timeout in milliseconds (default 30000). */
+  JUDGE_TIMEOUT_MS?: string;
   /** VoirDire paired-intervention scoring — "0" drops to single-call
    * scoring (halves judge cost; loses nuisance-sensitivity attenuation). */
   VD_PAIRS?: string;
@@ -510,12 +524,32 @@ export interface Adjudication {
   signature_id?: string;
   /** The TEE signature payload returned by GET /v1/signature/<id>. */
   tee_signature?: unknown;
+  /** Byte-exact SDK verification result for the inference receipt. */
+  tee_verification?: { signatureKind?: string; verified: boolean; error?: string };
   /** Ed25519 oracle verdict envelope the market contract binds on-chain. */
   oracle_verdict_sig?: string;
+  /** Certified-judge provenance pins (wide-judge-cert/1). */
+  cert_pin?: string;
+  artifact_pin?: string;
+  artifact_license?: string;
+  rubric_bundle_pin?: string;
+  harness_pin?: string;
+  post_training_pin?: string;
+  /** sha256 commitment over canonical per-seat trace objects. */
+  trace_pin?: string;
+  /** Aggregation mechanism and deterministic seat-selection artifact. */
+  aggregation_mode?: "single" | "minority-veto" | "weighted" | "regression-corrected" | "intervention-calibrated";
+  selection_ref?: string;
+  /** Deterministic evidence validation summary when evidence-first output
+   *  was present/required. */
+  evidence_support_rate?: number;
+  evidence_failures?: string[];
   /** Per-judge verdicts when the panel tier ran — recorded for
    * calibration against human-labeled outcomes. */
   panel?: { model: string; verdict: "accept" | "reject"; confidence: number;
     signature_id?: string; pick?: number; reasoning?: string;
+    cert_pin?: string; artifact_pin?: string; trace_pin?: string;
+    evidence_support_rate?: number;
     sanitized_spans?: number; scores?: { candidate: number; score: number; acceptable: boolean }[] }[];
   /** Minority-veto fired — verdict was escalated rather than majority-decided. */
   panel_escalated?: boolean;

@@ -19,7 +19,7 @@
 
 import type { Env, Bounty, OpLogEntry, ChainVerification, CommitEvidence, Crosscheck, ShipClaim } from "./types";
 import { nearFunctionCall, nearViewCall } from "./nearops";
-import { oracleEnv, oracleVote, signVerdict, type OracleVoteResult } from "./oracle";
+import { oracleEnv, oracleVote, signVerdict, signVerdictV2, type OracleVoteResult } from "./oracle";
 import { adjudicateContest } from "./adjudicator";
 import { crosscheck, gatherCommitEvidence } from "./evidence";
 
@@ -151,11 +151,25 @@ export async function scanOnchain(env: Env): Promise<{ reviewed: number; voted: 
       const winner = adj.winnerIndex >= 0 ? candidates[adj.winnerIndex] : null;
       let res: OracleVoteResult | null = null;
       if (winner && adj.confidence >= minConf) {
-        const { sig } = await signVerdict(oc, market.marketId, winner.claimHash,
-          "accept", String(market.deadline ?? "")).catch(() => ({ sig: "", pubkey: "" }));
+        const pins = adj.artifact_pin && adj.cert_pin && adj.harness_pin &&
+          adj.rubric_bundle_pin && adj.trace_pin
+          ? {
+              modelPin: adj.artifact_pin,
+              certPin: adj.cert_pin,
+              harnessPin: adj.harness_pin,
+              rubricPin: adj.rubric_bundle_pin,
+              tracePin: adj.trace_pin,
+            }
+          : null;
+        const { sig } = pins
+          ? await signVerdictV2(oc, market.marketId, winner.claimHash,
+              "accept", String(market.deadline ?? ""), pins).catch(() => ({ sig: "", pubkey: "" }))
+          : await signVerdict(oc, market.marketId, winner.claimHash,
+              "accept", String(market.deadline ?? "")).catch(() => ({ sig: "", pubkey: "" }));
         res = await oracleVote(env, oc, {
           marketId: market.marketId, claimId: winner.claimId,
           verdict: "accept", verdictSig: sig || undefined,
+          verdictPins: pins ?? undefined,
         });
         if (res.voted) voted++;
       }

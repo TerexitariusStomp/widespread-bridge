@@ -44,6 +44,31 @@ different spec), judge the worker's `ciphertext_adjudicators_b64` copy
 the same way, and vote. The bridge never holds plaintext you can read —
 that's the point.
 
+
+## Certified pinned-model seats
+
+`register-model` upgrades a bonded seat to a `pinned_model` certified judge.
+The certificate must be `wide-judge-cert/1` for the exact
+`ORACLE_PUBKEY_HEX` and `JUDGE_MODELS` model id, signed by a certifier the
+contract owner has registered:
+
+```bash
+export JUDGE_CERT_FILE=/secure/path/judge-certificate.json
+export JUDGE_CERTIFIERS=<comma-separated certifier pubkeys>
+export JUDGE_REQUIRE_CERT=1
+# optional endpoint controls:
+export JUDGE_HEADERS_JSON='{"x-provider":"..."}'
+export JUDGE_TIMEOUT_MS=30000
+node run.mjs register-model
+```
+
+The runner validates schema, expiration, commercial-use license evidence,
+evaluation floors, certifier trust, and the certificate signature before it
+adjudicates. Once the contract's one-way `judgeCertRequired` ratchet is
+enabled, uncertified seats cannot settle markets. Certificates, endpoint
+keys, Modal tokens, and certifier seeds are local operational secrets —
+never commit them.
+
 ## Honest notes
 
 - Your NEAR account needs gas money; votes are transactions.

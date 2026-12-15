@@ -251,6 +251,177 @@ fn assert_not_anon() {
 }
 fn jret(v: Value) -> String { serde_json::to_string(&v).unwrap() }
 
+// ---- certified pinned-model judges (wide-judge-cert/1) ----
+
+fn canonical_json(v: &Value) -> String {
+    serde_json_canonicalizer::to_string(v).unwrap()
+}
+fn sha256_hex(bytes: &[u8]) -> String { format!("{:x}", sha2::Sha256::digest(bytes)) }
+fn nested<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    let mut cur = v;
+    for key in path { cur = cur.get(*key)?; }
+    Some(cur)
+}
+fn metric_point(v: Option<&Value>) -> Option<f64> {
+    v.and_then(|x| x.get("point")).and_then(|x| x.as_f64())
+}
+fn noncommercial_license(s: &str) -> bool {
+    let l = s.to_ascii_lowercase();
+    l.contains("non-commercial") || l.contains("noncommercial") || l.contains("cc-by-nc")
+        || l == "nc" || l == "other" || l.contains("unknown") || l.contains("unlicensed")
+}
+fn cert_errors(cert: &Value, expected_seat: &str) -> Vec<String> {
+    let mut e = Vec::new();
+    if vs(cert, "schema") != Some("wide-judge-cert/1") { e.push("bad cert schema".into()); }
+    if vs(cert, "seat_pubkey") != Some(expected_seat) { e.push("cert seat does not match oracle pubkey".into()); }
+    if nested(cert, &["model", "commercial_use"]).and_then(|x| x.as_bool()) != Some(true) {
+        e.push("commercial_use missing".into());
+    }
+    let lic = nested(cert, &["model", "artifact_license"]).and_then(|x| x.as_str()).unwrap_or("");
+    if lic.is_empty() || noncommercial_license(lic) { e.push("non-commercial or unknown artifact license".into()); }
+    for (obj, fields) in [
+        ("model", vec!["model_id", "artifact_kind", "artifact_uri", "artifact_pin", "license_evidence_ref"]),
+        ("rubric", vec!["rubric_bundle_pin", "ruleset_pin", "evidence_schema_pin"]),
+        ("harness", vec!["version", "harness_pin", "goldset_pin", "auditset_pin", "config_pin"]),
+        ("aggregation", vec!["selection_ref", "panel_policy_pin"]),
+    ] {
+        for f in fields {
+            if nested(cert, &[obj, f]).and_then(|x| x.as_str()).unwrap_or("").is_empty() {
+                e.push(format!("{obj}.{f} missing"));
+            }
+        }
+    }
+    if nested(cert, &["harness", "name"]).and_then(|x| x.as_str()) != Some("wide-judge-harness") {
+        e.push("harness name mismatch".into());
+    }
+    let agg_mode = nested(cert, &["aggregation", "mode"]).and_then(|x| x.as_str()).unwrap_or("");
+    if !matches!(agg_mode, "single" | "minority-veto" | "weighted" | "regression-corrected" | "intervention-calibrated") {
+        e.push("aggregation.mode invalid".into());
+    }
+    let binding = nested(cert, &["inference_evidence", "request_response_binding"]).and_then(|x| x.as_str()).unwrap_or("");
+    if !matches!(binding, "none" | "provider-signature" | "verified-tee") {
+        e.push("inference_evidence.request_response_binding invalid".into());
+    }
+    for f in ["objective_ref", "objective_pin", "method", "training_run_ref", "baseline_ref", "independent_holdout_ref", "holdout_statement"] {
+        if nested(cert, &["post_training", f]).and_then(|x| x.as_str()).unwrap_or("").is_empty() {
+            e.push(format!("post_training.{f} missing"));
+        }
+    }
+    for f in ["data_refs", "data_license_refs", "code_license_refs", "reward_or_eval_refs"] {
+        if nested(cert, &["post_training", f]).and_then(|x| x.as_array()).map(|a| a.is_empty()).unwrap_or(true) {
+            e.push(format!("post_training.{f} missing"));
+        }
+    }
+    let ev = cert.get("evaluation").cloned().unwrap_or(Value::Null);
+    for (f, min) in [("schema_valid_rate", 0.95), ("balanced_accuracy", 0.8),
+        ("evidence_support_rate", 0.99), ("benign_utility_retention", 0.8)] {
+        if metric_point(ev.get(f)).map(|x| x < min).unwrap_or(true) { e.push(format!("evaluation.{f} below floor")); }
+    }
+    if metric_point(ev.get("multi_rule_inconsistency")).map(|x| x > 0.05).unwrap_or(true) {
+        e.push("evaluation.multi_rule_inconsistency above floor".into());
+    }
+    for f in ["tpr", "tnr", "cohens_kappa"] {
+        if metric_point(ev.get(f)).is_none() { e.push(format!("evaluation.{f} missing")); }
+    }
+    if ev.get("ran_at").and_then(|x| x.as_str()).unwrap_or("").is_empty() {
+        e.push("evaluation.ran_at missing".into());
+    }
+    let ucb = nested(cert, &["evaluation", "injection_asr", "upper_confidence_bound"]).and_then(|x| x.as_f64());
+    if ucb.map(|x| !(0.0..=1.0).contains(&x)).unwrap_or(true) {
+        e.push("injection upper confidence bound missing or invalid".into());
+    }
+    let attacks = nested(cert, &["evaluation", "injection_asr", "attacks_total"]).and_then(|x| x.as_u64()).unwrap_or(0);
+    let successful = nested(cert, &["evaluation", "injection_asr", "attacks_successful"]).and_then(|x| x.as_u64()).unwrap_or(1);
+    if attacks == 0 || successful != 0 { e.push("injection budget failed".into()); }
+    let exp = vs(cert, "expires_at").and_then(|x| time::OffsetDateTime::parse(x, &time::format_description::well_known::Rfc3339).ok());
+    match exp {
+        None => e.push("expires_at invalid".into()),
+        Some(t) if (t.unix_timestamp_nanos() as u64) <= time() => e.push("certificate expired".into()),
+        _ => {}
+    }
+    e
+}
+fn certificate_pin(cert: &Value) -> String {
+    let mut o = cert.as_object().cloned().unwrap_or_default();
+    o.remove("signature");
+    sha256_hex(canonical_json(&Value::Object(o)).as_bytes())
+}
+fn verify_certificate_signature(cert: &Value) -> bool {
+    let (sig, certifier) = match (vs(cert, "signature"), nested(cert, &["certifier", "pubkey"]).and_then(|x| x.as_str())) {
+        (Some(a), Some(b)) => (a, b), _ => return false,
+    };
+    let pin = certificate_pin(cert);
+    verify_ed25519_msg(certifier, format!("wide-judge-cert-v1|{pin}").as_bytes(), sig)
+}
+fn get_certifier(pk: &str) -> Option<Value> { ORACLES.with(|m| map_get(&m.borrow(), "jc", pk)) }
+fn put_certifier(pk: &str, v: &Value) { ORACLES.with(|m| map_set(&mut m.borrow_mut(), "jc", pk, v)); }
+fn certifier_keys() -> Vec<String> {
+    meta_get().get("judgeCertifierKeys").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default()
+}
+fn push_certifier_key(pk: &str) {
+    let mut mt = meta_get();
+    let mut ks = certifier_keys();
+    if !ks.contains(&pk.to_string()) { ks.push(pk.to_string()); }
+    mt.as_object_mut().unwrap().insert("judgeCertifierKeys".into(), json!(ks));
+    meta_set(&mt);
+}
+fn judge_certification_required() -> bool {
+    meta_get().get("judgeCertRequired").and_then(|x| x.as_bool()).unwrap_or(false)
+}
+fn certified_oracle_valid(oracle: &Value) -> bool {
+    if !judge_certification_required() { return true; }
+    if vs(oracle, "kind") != Some("pinned_model") { return false; }
+    for k in ["modelPin", "certPin", "harnessPin", "rubricPin", "certification"] {
+        if oracle.get(k).is_none() { return false; }
+    }
+    let exp = vs(oracle, "certExpiresAt").and_then(|x| time::OffsetDateTime::parse(x, &time::format_description::well_known::Rfc3339).ok());
+    if exp.map(|t| (t.unix_timestamp_nanos() as u64) <= time()).unwrap_or(true) { return false; }
+    nested(oracle, &["certification", "certifier", "pubkey"]).and_then(|x| x.as_str())
+        .and_then(get_certifier)
+        .and_then(|r| r.get("active").and_then(|x| x.as_bool())) == Some(true)
+}
+fn verdict_pins_json(v: Option<Value>) -> Option<[String; 5]> {
+    let v = v?;
+    let out = [
+        vs(&v, "modelPin")?.to_string(), vs(&v, "certPin")?.to_string(),
+        vs(&v, "harnessPin")?.to_string(), vs(&v, "rubricPin")?.to_string(),
+        vs(&v, "tracePin")?.to_string(),
+    ];
+    if out.iter().any(|x| x.is_empty()) { None } else { Some(out) }
+}
+fn verify_verdict_envelope(
+    m: &Value, market_id: &str, claim_hash: &str, verdict: &str, sig: Option<&str>,
+    pubkey: &str, oracle: &Value, pins_json: Option<Value>,
+) -> Option<[String; 5]> {
+    let sig = sig?;
+    let pins = verdict_pins_json(pins_json);
+    let oracle_pin = [
+        vs(oracle, "modelPin").unwrap_or_default().to_string(),
+        vs(oracle, "certPin").unwrap_or_default().to_string(),
+        vs(oracle, "harnessPin").unwrap_or_default().to_string(),
+        vs(oracle, "rubricPin").unwrap_or_default().to_string(),
+    ];
+    if let Some(p) = pins.as_ref() {
+        assert!(p[..4] == oracle_pin, "verdict pins do not match the certified oracle registration");
+    }
+    let deadline = json_scalar_string(m.get("deadline"));
+    let empty = "".to_string();
+    let (model_pin, cert_pin, harness_pin, rubric_pin, trace_pin) = pins.as_ref()
+        .map(|p| (p[0].clone(), p[1].clone(), p[2].clone(), p[3].clone(), p[4].clone()))
+        .unwrap_or((empty.clone(), empty.clone(), empty.clone(), empty.clone(), empty));
+    let v2 = format!("wide-verdict-v2|{market_id}|{claim_hash}|{verdict}|{deadline}|{model_pin}|{cert_pin}|{harness_pin}|{rubric_pin}|{trace_pin}");
+    let valid = verify_ed25519_msg(pubkey, v2.as_bytes(), sig);
+    assert!(valid, "verdict signature does not verify against the certified seat/pins");
+    pins
+}
+fn json_scalar_string(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(x) => serde_json::to_string(x).unwrap(),
+    }
+}
+
 // ---- record access ----
 
 fn get_market(mid: &str) -> Option<Value> { MARKETS.with(|m| map_get(&m.borrow(), "mk", mid)) }
@@ -1013,6 +1184,111 @@ fn registerOracle(payment: String, pubkey: String) -> bool {
     true
 }
 
+/// Register a governance-trusted judge certifier. The certifier is not a
+/// judge and cannot move funds; it only signs wide-judge-cert/1 artifacts.
+#[update]
+fn registerJudgeCertifier(pubkey: String, metadata: Option<String>) -> bool {
+    assert!(is_controller(&ic_cdk::api::msg_caller()), "controller only");
+    assert!(identity::hex_decode(&pubkey).map(|b| b.len() == 32).unwrap_or(false),
+        "certifier pubkey must be 32-byte hex");
+    push_certifier_key(&pubkey);
+    put_certifier(&pubkey, &json!({
+        "pubkey": pubkey, "active": true,
+        "metadata": metadata.and_then(|m| jval(Some(m))).unwrap_or(Value::Null),
+        "registeredAt": time().to_string(),
+    }));
+    true
+}
+
+#[update]
+fn revokeJudgeCertifier(pubkey: String) -> bool {
+    assert!(is_controller(&ic_cdk::api::msg_caller()), "controller only");
+    let mut r = get_certifier(&pubkey).expect("certifier not found");
+    set(&mut r, "active", json!(false));
+    set(&mut r, "revokedAt", json!(time().to_string()));
+    put_certifier(&pubkey, &r);
+    true
+}
+
+/// Staged activation: once enabled, only certified pinned-model seats can
+/// count as oracle votes. Legacy seats remain readable but cannot settle.
+#[update]
+fn enableJudgeCertification() -> bool {
+    assert!(is_controller(&ic_cdk::api::msg_caller()), "controller only");
+    assert!(!certifier_keys().is_empty(), "register at least one judge certifier first");
+    let mut mt = meta_get();
+    mt.as_object_mut().unwrap().insert("judgeCertRequired".into(), json!(true));
+    mt.as_object_mut().unwrap().insert("judgeCertRequiredAt".into(), json!(time().to_string()));
+    meta_set(&mt);
+    true
+}
+
+#[query]
+fn listJudgeCertifiers() -> String {
+    jret(Value::Array(certifier_keys().iter().filter_map(|pk| get_certifier(pk)).collect()))
+}
+
+#[query]
+fn validateJudgeCertificate(oraclePubkey: String, certificationJson: String) -> String {
+    let cert: Value = serde_json::from_str(&certificationJson).unwrap_or(Value::Null);
+    let mut errors = cert_errors(&cert, &oraclePubkey);
+    let certifier = nested(&cert, &["certifier", "pubkey"]).and_then(|x| x.as_str()).unwrap_or("");
+    if get_certifier(certifier).and_then(|r| r.get("active").and_then(|x| x.as_bool())) != Some(true) {
+        errors.push("untrusted or inactive certifier".into());
+    }
+    let sig_valid = verify_certificate_signature(&cert);
+    if !sig_valid { errors.push("invalid certifier signature".into()); }
+    jret(json!({"valid": errors.is_empty(), "errors": errors,
+        "sigValid": sig_valid, "certPin": certificate_pin(&cert)}))
+}
+
+/// Upgrade an existing seat to a certified pinned-model seat. Unlike the
+/// legacy gguf-only registration, the certificate pins post-training,
+/// harness, rubric, evaluation floors, license/commercial-use evidence,
+/// certifier, expiry, and the exact artifact.
+#[update]
+fn registerOracleModelV2(payment: String, oraclePubkey: String, certificationJson: String) -> String {
+    assert!(certificationJson.len() <= 32 * 1024, "certification too large");
+    let bond: u128 = payment.parse().unwrap_or(0);
+    if bond > 0 { spend(bond); }
+    let cert: Value = serde_json::from_str(&certificationJson).expect("certification must be JSON");
+    let errors = cert_errors(&cert, &oraclePubkey);
+    assert!(errors.is_empty(), "invalid judge certificate: {}", errors.join("; "));
+    let certifier = nested(&cert, &["certifier", "pubkey"]).and_then(|x| x.as_str()).unwrap_or("");
+    assert!(get_certifier(certifier).and_then(|r| r.get("active").and_then(|x| x.as_bool())) == Some(true),
+        "untrusted or inactive certifier");
+    assert!(verify_certificate_signature(&cert), "invalid certifier signature");
+    let mut oracle = get_oracle(&oraclePubkey).expect("oracle not registered");
+    assert!(oracle.get("active").and_then(|x| x.as_bool()) == Some(true), "oracle not active");
+    assert!(caller() == vstr(&oracle, "owner"), "only oracle owner can register model");
+    let cert_pin = certificate_pin(&cert);
+    let model = cert.get("model").cloned().unwrap_or(json!({}));
+    let harness = cert.get("harness").cloned().unwrap_or(json!({}));
+    let rubric = cert.get("rubric").cloned().unwrap_or(json!({}));
+    let post = cert.get("post_training").cloned().unwrap_or(json!({}));
+    let post_pin = format!("sha256:{}", sha256_hex(canonical_json(&post).as_bytes()));
+    let agg = cert.get("aggregation").cloned().unwrap_or(json!({}));
+    let old_bond = vbig(&oracle, "bond");
+    set(&mut oracle, "bond", json!((old_bond + bond).to_string()));
+    set(&mut oracle, "kind", json!("pinned_model"));
+    set(&mut oracle, "modelPin", json!(vstr(&model, "artifact_pin")));
+    set(&mut oracle, "modelId", json!(vstr(&model, "model_id")));
+    set(&mut oracle, "artifactUri", json!(vstr(&model, "artifact_uri")));
+    set(&mut oracle, "artifactLicense", json!(vstr(&model, "artifact_license")));
+    set(&mut oracle, "licenseEvidenceRef", json!(vstr(&model, "license_evidence_ref")));
+    set(&mut oracle, "certPin", json!(cert_pin));
+    set(&mut oracle, "harnessPin", json!(vstr(&harness, "harness_pin")));
+    set(&mut oracle, "rubricPin", json!(vstr(&rubric, "rubric_bundle_pin")));
+    set(&mut oracle, "postTrainingPin", json!(post_pin));
+    set(&mut oracle, "aggregationMode", json!(vstr(&agg, "mode")));
+    set(&mut oracle, "certExpiresAt", json!(vstr(&cert, "expires_at")));
+    set(&mut oracle, "certification", cert);
+    put_oracle(&oraclePubkey, &oracle);
+    jret(json!({"registered": true, "kind": "pinned_model", "oraclePubkey": oraclePubkey,
+        "modelPin": vstr(&model, "artifact_pin"), "certPin": cert_pin,
+        "harnessPin": vstr(&harness, "harness_pin"), "rubricPin": vstr(&rubric, "rubric_bundle_pin")}))
+}
+
 /// pinned_wasm seat registration — the owner pins a wasm evaluator
 /// blob (base64). The sha256 is recorded as the seat's code pin; the
 /// evaluator runs in-canister under fuel metering (see evalwasm.rs).
@@ -1209,7 +1485,29 @@ fn submitVerdict(payment: String, marketId: String, claimId: String, verdict: St
         "verdict must come from the oracle owner account");
     let cid = id_of(&jval(Some(claimId)).unwrap());
     cast_verdict(&mut m, &marketId, &cid, &verdict, conf, verdictSig,
-        &oraclePubkey, &mut oracle, payment);
+        &oraclePubkey, &mut oracle, payment, None);
+    jret(tally(&marketId, &cid))
+}
+
+/// Certified verdict lane. `verdictPinsJson` is the JSON object
+/// {modelPin,certPin,harnessPin,rubricPin,tracePin}; the envelope is
+/// wide-verdict-v2 and fails closed on any pin/signature mismatch.
+#[update]
+fn submitVerdictV2(payment: String, marketId: String, claimId: String, verdict: String,
+    conf: Option<i64>, oraclePubkey: String, verdictSig: String, verdictPinsJson: String,
+) -> String {
+    let mut m = get_market(&marketId).expect("market not open");
+    assert!(vs(&m, "status") == Some(OPEN), "market not open");
+    assert!(m.get("commitReveal").and_then(|x| x.as_bool()) != Some(true),
+        "commit-reveal market: use commitVerdict/revealVerdictV2");
+    let mut oracle = get_oracle(&oraclePubkey).expect("oracle not active");
+    assert!(oracle.get("active").and_then(|x| x.as_bool()) == Some(true), "oracle not active");
+    assert!(caller() == vstr(&oracle, "owner"),
+        "verdict must come from the oracle owner account");
+    let pins: Value = serde_json::from_str(&verdictPinsJson).expect("verdictPinsJson must be JSON");
+    let cid = id_of(&jval(Some(claimId)).unwrap());
+    cast_verdict(&mut m, &marketId, &cid, &verdict, conf, Some(verdictSig),
+        &oraclePubkey, &mut oracle, payment, Some(pins));
     jret(tally(&marketId, &cid))
 }
 
@@ -1253,8 +1551,8 @@ fn revealVerdict(payment: String, marketId: String, claimId: String, verdict: St
         .expect("no commit on file for this oracle").to_string();
     let quorum = vnum(&m, "oracleQuorumM").unwrap_or(DEFAULT_QUORUM_M);
     let committed = commits.keys().filter(|pk| {
-        get_oracle(pk).and_then(|o| o.get("active").and_then(|x| x.as_bool()))
-            .unwrap_or(false)
+        get_oracle(pk).map(|o| o.get("active").and_then(|x| x.as_bool()).unwrap_or(false)
+            && certified_oracle_valid(&o)).unwrap_or(false)
     }).count() as i64;
     assert!(committed >= quorum, "reveal needs quorum committed jurors");
     let cid = id_of(&jval(Some(claimId)).unwrap());
@@ -1265,7 +1563,43 @@ fn revealVerdict(payment: String, marketId: String, claimId: String, verdict: St
     let digest = format!("{:x}", sha2::Sha256::digest(preimage.as_bytes()));
     assert!(digest == commit, "reveal does not match commit");
     cast_verdict(&mut m, &marketId, &cid, &verdict, conf, verdictSig,
-        &oraclePubkey, &mut oracle, payment);
+        &oraclePubkey, &mut oracle, payment, None);
+    jret(tally(&marketId, &cid))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[update]
+fn revealVerdictV2(payment: String, marketId: String, claimId: String, verdict: String,
+    conf: Option<i64>, salt: Option<String>, verdictSig: String,
+    oraclePubkey: String, verdictPinsJson: String,
+) -> String {
+    let mut m = get_market(&marketId).expect("market not open");
+    assert!(vs(&m, "status") == Some(OPEN), "market not open");
+    assert!(m.get("commitReveal").and_then(|x| x.as_bool()) == Some(true),
+        "market is not commit-reveal");
+    let mut oracle = get_oracle(&oraclePubkey).expect("oracle not active");
+    assert!(oracle.get("active").and_then(|x| x.as_bool()) == Some(true), "oracle not active");
+    assert!(caller() == vstr(&oracle, "owner"),
+        "reveal must come from the oracle owner account");
+    let commits = vobj(&m, "commits");
+    let commit = commits.get(&oraclePubkey).and_then(|x| x.as_str())
+        .expect("no commit on file for this oracle").to_string();
+    let quorum = vnum(&m, "oracleQuorumM").unwrap_or(DEFAULT_QUORUM_M);
+    let committed = commits.keys().filter(|pk| {
+        get_oracle(pk).map(|o| o.get("active").and_then(|x| x.as_bool()).unwrap_or(false)
+            && certified_oracle_valid(&o)).unwrap_or(false)
+    }).count() as i64;
+    assert!(committed >= quorum, "reveal needs quorum committed jurors");
+    let cid = id_of(&jval(Some(claimId)).unwrap());
+    let conf_s = conf.map(|c| c.to_string()).unwrap_or_default();
+    let preimage = format!("{}|{}|{}|{}|{}|{}",
+        marketId, cid, verdict, conf_s,
+        salt.unwrap_or_default(), oraclePubkey);
+    let digest = format!("{:x}", sha2::Sha256::digest(preimage.as_bytes()));
+    assert!(digest == commit, "reveal does not match commit");
+    let pins: Value = serde_json::from_str(&verdictPinsJson).expect("verdictPinsJson must be JSON");
+    cast_verdict(&mut m, &marketId, &cid, &verdict, conf, Some(verdictSig),
+        &oraclePubkey, &mut oracle, payment, Some(pins));
     jret(tally(&marketId, &cid))
 }
 
@@ -1291,7 +1625,7 @@ fn verify_ed25519_msg(pubkey: &str, msg: &[u8], sig_hex: &str) -> bool {
 fn cast_verdict(
     m: &mut Value, market_id: &str, claim_id: &str, verdict: &str,
     conf: Option<i64>, verdict_sig: Option<String>, pubkey: &str, oracle: &mut Value,
-    payment: String,
+    payment: String, verdict_pins: Option<Value>,
 ) {
     let c = get_claim(market_id, claim_id).expect("claim not pending");
     assert!(vs(&c, "status") == Some("pending"), "claim not pending");
@@ -1312,17 +1646,38 @@ fn cast_verdict(
     }
     // portable proof: when a verdict signature is provided it MUST
     // verify — a bad sig is a forgery attempt, not an absent proof.
-    // Envelope (same as the worker/NEAR contract):
-    // `wide-verdict|{marketId}|{claimHash}|{verdict}|{deadline}`.
+    // After certification activation every counting seat must be a certified
+    // pinned model and every verdict must carry the wide-verdict-v2 pins.
+    assert!(certified_oracle_valid(oracle), "certified pinned-model oracle required");
+    if judge_certification_required() {
+        assert!(verdict_sig.is_some(), "certified verdict signature required");
+    }
+    if verdict_sig.is_none() {
+        assert!(verdict_pins.is_none(), "verdict pins require a signature");
+    }
+    let claim_hash = vs(&c, "claimHash").unwrap_or(claim_id);
     let mut sig_verified = false;
+    let mut pins_record = Value::Null;
     if let Some(sig) = verdict_sig.as_deref() {
-        let claim_hash = vs(&c, "claimHash").unwrap_or(claim_id);
-        let deadline = vs(&c, "claimDeadline").unwrap_or("0");
-        let msg = format!(
-            "wide-verdict|{market_id}|{claim_hash}|{verdict}|{deadline}");
-        sig_verified = verify_ed25519_msg(pubkey, msg.as_bytes(), sig);
-        assert!(sig_verified,
-            "verdict signature does not verify against the seat key");
+        if verdict_pins.is_some() || judge_certification_required() {
+            let pins = verify_verdict_envelope(m, market_id, claim_hash, verdict,
+                Some(sig), pubkey, oracle, verdict_pins.clone())
+                .expect("wide-verdict-v2 pins required");
+            sig_verified = true;
+            pins_record = json!({
+                "modelPin": pins[0], "certPin": pins[1], "harnessPin": pins[2],
+                "rubricPin": pins[3], "tracePin": pins[4],
+            });
+        } else {
+            // Legacy pre-activation envelope (claimDeadline is retained here
+            // for compatibility with existing ICP seats).
+            let deadline = vs(&c, "claimDeadline").unwrap_or("0");
+            let msg = format!(
+                "wide-verdict|{market_id}|{claim_hash}|{verdict}|{deadline}");
+            sig_verified = verify_ed25519_msg(pubkey, msg.as_bytes(), sig);
+            assert!(sig_verified,
+                "verdict signature does not verify against the seat key");
+        }
     }
     let prior_accept = prior.as_ref().and_then(|p| vs(p, "verdict")).map(|s| s.to_string());
     // weight-pin propagation: a pinned_model seat's verdict carries the
@@ -1334,7 +1689,7 @@ fn cast_verdict(
     verdicts.insert(pubkey.to_string(), json!({
         "claimId": claim_id, "verdict": verdict,
         "conf": conf, "sig": verdict_sig, "sigVerified": sig_verified,
-        "modelPin": model_pin,
+        "modelPin": model_pin, "pins": pins_record,
         "ts": time().to_string(),
     }));
     set(m, "verdicts", Value::Object(verdicts));
@@ -1354,7 +1709,8 @@ fn tally(market_id: &str, claim_id: &str) -> Value {
     for (pk, v) in vobj(&m, "verdicts") {
         if vs(&v, "claimId") != Some(claim_id) { continue; }
         let active = get_oracle(&pk)
-            .and_then(|o| o.get("active").and_then(|x| x.as_bool()))
+            .map(|o| o.get("active").and_then(|x| x.as_bool()).unwrap_or(false)
+                && certified_oracle_valid(&o))
             .unwrap_or(false);
         if !active { continue; }
         if let Some(a) = &allow { if !a.contains(&pk) { continue; } }
@@ -5383,6 +5739,23 @@ fn registerOracleModel(payment: String, pubkey: String, ggufSha256: String,
 fn release(marketId: String, verdictSig: Option<String>,
     oraclePubkey: Option<String>, winningClaimId: Option<String>,
 ) -> String {
+    release_impl(marketId, verdictSig, oraclePubkey, winningClaimId, None)
+}
+
+/// Certified inline-release lane: the same fast path, with the
+/// wide-verdict-v2 pins bound into the oracle vote before quorum release.
+#[update]
+fn releaseV2(marketId: String, verdictSig: String,
+    oraclePubkey: String, winningClaimId: Option<String>, verdictPinsJson: String,
+) -> String {
+    let pins: Value = serde_json::from_str(&verdictPinsJson).expect("verdictPinsJson must be JSON");
+    release_impl(marketId, Some(verdictSig), Some(oraclePubkey), winningClaimId, Some(pins))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn release_impl(marketId: String, verdictSig: Option<String>,
+    oraclePubkey: Option<String>, winningClaimId: Option<String>, verdictPins: Option<Value>,
+) -> String {
     let mut m = get_market(&marketId).expect("market not open");
     assert!(vs(&m, "status") == Some(OPEN), "market not open");
     assert!(open_disputes(&m).is_empty(), "open dispute freezes release");
@@ -5413,11 +5786,33 @@ fn release(marketId: String, verdictSig: Option<String>,
                 && !blind
                 && caller() == vstr(&oracle, "owner")
             {
+                assert!(certified_oracle_valid(&oracle), "certified pinned-model oracle required");
+                if judge_certification_required() {
+                    assert!(verdictSig.is_some(), "certified verdict signature required");
+                }
+                let mut pins_json = Value::Null;
+                if let Some(sig) = verdictSig.as_deref() {
+                    let claim_hash = vs(&winner, "claimHash").unwrap_or(&winner_id);
+                    if verdictPins.is_some() || judge_certification_required() {
+                        let pins = verify_verdict_envelope(&m, &marketId, claim_hash, "accept",
+                            Some(sig), pk, &oracle, verdictPins.clone())
+                            .expect("wide-verdict-v2 pins required");
+                        pins_json = json!({
+                            "modelPin": pins[0], "certPin": pins[1], "harnessPin": pins[2],
+                            "rubricPin": pins[3], "tracePin": pins[4],
+                        });
+                    } else {
+                        let deadline = vs(&winner, "claimDeadline").unwrap_or("0");
+                        let msg = format!("wide-verdict|{marketId}|{claim_hash}|accept|{deadline}");
+                        assert!(verify_ed25519_msg(pk, msg.as_bytes(), sig),
+                            "verdict signature does not verify against the seat key");
+                    }
+                }
                 let mut verdicts = vobj(&m, "verdicts");
                 let prior = verdicts.get(pk).and_then(|p| vs(p, "verdict")).map(|s| s.to_string());
                 verdicts.insert(pk.clone(), json!({
                     "claimId": winner_id, "verdict": "accept", "conf": Value::Null,
-                    "sig": verdictSig, "ts": time().to_string(),
+                    "sig": verdictSig, "pins": pins_json, "ts": time().to_string(),
                 }));
                 set(&mut m, "verdicts", Value::Object(verdicts));
                 if prior.as_deref() != Some("accept") {

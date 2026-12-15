@@ -15,3 +15,11 @@ DG_AGENT_KEY_PKCS8_B64=
 # IPFS_API_URL=http://127.0.0.1:5001         # self-hosted Kubo RPC
 # IPFS_PINNING_URL=                           # any Pinning Service API base
 # IPFS_PINNING_KEY=                           # bearer token
+
+# Certified judge rollout (optional; fail-closed when required)
+# JUDGE_REQUIRE_CERT=1                         # only certified seats may decide
+# JUDGE_CERTIFIERS=<comma-separated ed25519 certifier pubkeys>
+# PANEL_SEAT_CONFIG=[{"model":"model-id","base_url":"https://...","weight":1}]
+# JUDGE_HEADERS_JSON={"x-example":"secret-header"}  # optional endpoint headers
+# JUDGE_TIMEOUT_MS=30000
+# NEAR_AI_REQUIRE_TEE=1                        # reject unverified NEAR AI evidence

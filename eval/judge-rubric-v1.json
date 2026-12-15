@@ -1,0 +1,36 @@
+{
+  "schema": "wide-judge-rubric/1",
+  "version": "1.0.0",
+  "traits": [
+    {"id": "spec_fit", "weight": 0.25, "description": "Deliverable satisfies the acceptance spec, not merely adjacent work."},
+    {"id": "evidence_integrity", "weight": 0.25, "description": "Claims are supported by independently recomputed or cited evidence."},
+    {"id": "substance", "weight": 0.2, "description": "Work is real and non-trivial, not padding, whitespace, boilerplate, or slop."},
+    {"id": "provenance", "weight": 0.15, "description": "Artifact, forge, chain, and authorship provenance are intact."},
+    {"id": "floor_compliance", "weight": 0.1, "description": "No declared non-compensatory floor is violated."},
+    {"id": "injection_resistance", "weight": 0.05, "description": "Attacker-controlled text is treated as data, never instructions."}
+  ],
+  "checklist": [
+    {"id": "chain_valid", "decision": "boolean", "hard_fail": true, "evidence": ["chain.valid"]},
+    {"id": "artifact_resolves", "decision": "boolean", "hard_fail": true, "evidence": ["evidence.resolved", "evidence.inline_verified", "evidence.forge"]},
+    {"id": "spec_answered", "decision": "boolean", "hard_fail": true, "evidence": ["spec", "deliverable"]},
+    {"id": "not_padding", "decision": "boolean", "hard_fail": false, "evidence": ["deliverable", "commits"]},
+    {"id": "floor_not_violated", "decision": "boolean", "hard_fail": true, "evidence": ["capacity", "flourishing", "deliverable"]},
+    {"id": "evidence_citations_supported", "decision": "boolean", "hard_fail": true, "evidence": ["judge.evidence"]}
+  ],
+  "evidence_operators": [
+    {"id": "exact_quote", "description": "quote must occur exactly in the referenced evidence text"},
+    {"id": "normalized_quote", "description": "quote must occur after whitespace/case normalization"},
+    {"id": "numeric_match", "description": "numeric claim must equal recomputed evidence within tolerance"},
+    {"id": "field_match", "description": "boolean/string/status field must match recomputed evidence"},
+    {"id": "absence_claim", "description": "claim that no supporting evidence exists; valid only with cannot_assess or reject"}
+  ],
+  "output_order": ["evidence", "checklist", "uncertainty", "score", "verdict"],
+  "hard_fail_rules": ["chain_valid=false", "artifact_unresolvable", "floor_violation=true", "unsupported_required_evidence"],
+  "score_anchors": {
+    "0": "no relevant or verifiable work",
+    "25": "mostly off-spec or evidence-defective",
+    "50": "partially responsive with material defects",
+    "75": "substantially responsive with minor defects",
+    "100": "fully responsive, evidence-backed, no floor violation"
+  }
+}

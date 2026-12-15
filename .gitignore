@@ -6,3 +6,7 @@ dist/
 video/*.webm
 widespread-icp/target/
 widespread-icp/.dfx/
+__pycache__/
+*.py[cod]
+.venv-judge/
+logs/

@@ -1,0 +1,407 @@
+{
+  "schema": "widespread-oss-ledger/1",
+  "policy": {
+    "commercial_use_required": true,
+    "copyleft_allowed": true,
+    "noncommercial_product_dependencies_allowed": false,
+    "custom_ratio_max": 0.05,
+    "custom_loc_hard_cap": 4000,
+    "custom_loc_target": 2500
+  },
+  "custom_paths": [
+    "src/judge/certification.ts",
+    "src/judge/evidence.ts",
+    "src/judge/trace.ts",
+    "src/judge/harness.ts",
+    "scripts/oss-ledger-check.mjs",
+    "src/adjudicator.ts",
+    "src/index.ts",
+    "src/onchainscan.ts",
+    "src/oracle.ts",
+    "src/review.ts",
+    "src/types.ts",
+    "eval/wide_judge_harness",
+    "widespread-near/oracle-runner",
+    "widespread-near/contracts/market-rs/src/lib.rs",
+    "widespread-icp/canisters/market/src"
+  ],
+  "entries": [
+    {
+      "capability": "scientific eval harness",
+      "repo": "UKGovernmentBEIS/inspect_ai",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 20000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "CI prompt regression",
+      "repo": "promptfoo/promptfoo",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 15000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "locked evidence rubrics",
+      "repo": "LabRAI/Rulers",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "multi-rule consistency",
+      "repo": "princeton-polaris-lab/inconsistent-judges",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "tool-use injection benchmark",
+      "repo": "ethz-spylab/agentdojo",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 5000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "coding-agent injection benchmark",
+      "repo": "judydnguyen/infuse",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "adaptive injection attacker",
+      "repo": "mrc-lakera/eggshell",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "injection attack/defense arena",
+      "repo": "sleeepeer/PIArena",
+      "license": "MIT",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 3000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "live injection benchmark data",
+      "repo": "leizhao7/livepi",
+      "license": "CC-BY-4.0",
+      "role": "certification-data",
+      "status": "selected-attribution-required",
+      "replacement_loc": 1500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "broad vulnerability scan",
+      "repo": "NVIDIA/garak",
+      "license": "Apache-2.0",
+      "role": "security-tooling",
+      "status": "selected",
+      "replacement_loc": 8000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "adaptive red teaming",
+      "repo": "microsoft/PyRIT",
+      "license": "MIT",
+      "role": "security-tooling",
+      "status": "selected",
+      "replacement_loc": 8000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "typed provenance sanitization",
+      "repo": "saintmachines/spillway",
+      "license": "Apache-2.0",
+      "role": "runtime-and-certification",
+      "status": "selected",
+      "replacement_loc": 3000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "statistics",
+      "repo": "scipy/scipy + numpy/numpy + scikit-learn/scikit-learn + statsmodels/statsmodels",
+      "license": "BSD-family",
+      "role": "certification-tooling",
+      "status": "selected",
+      "replacement_loc": 10000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "post-training framework",
+      "repo": "huggingface/trl",
+      "license": "Apache-2.0",
+      "role": "training-tooling",
+      "status": "selected",
+      "replacement_loc": 12000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "RL post-training",
+      "repo": "verl-project/verl",
+      "license": "Apache-2.0",
+      "role": "training-tooling",
+      "status": "selected-backup",
+      "replacement_loc": 15000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "RLHF backup",
+      "repo": "OpenRLHF/OpenRLHF",
+      "license": "Apache-2.0",
+      "role": "training-tooling",
+      "status": "backup",
+      "replacement_loc": 10000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "model serving",
+      "repo": "vllm-project/vllm",
+      "license": "Apache-2.0",
+      "role": "serving",
+      "status": "selected",
+      "replacement_loc": 20000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "HF training primitives",
+      "repo": "huggingface/transformers + datasets + peft + accelerate",
+      "license": "Apache-2.0",
+      "role": "training-tooling",
+      "status": "selected",
+      "replacement_loc": 20000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "constitutional midtraining reference",
+      "repo": "desBugger/constitutional-mt",
+      "license": "MIT code; CC-BY-4.0 data",
+      "role": "training-reference",
+      "status": "selected-attribution-required",
+      "replacement_loc": 2000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "model artifact signing",
+      "repo": "sigstore/model-transparency",
+      "license": "Apache-2.0",
+      "role": "provenance-tooling",
+      "status": "selected",
+      "replacement_loc": 5000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "supply-chain attestations",
+      "repo": "in-toto/in-toto + in-toto/attestation",
+      "license": "Apache-2.0",
+      "role": "provenance-tooling",
+      "status": "selected",
+      "replacement_loc": 5000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "SLSA verification",
+      "repo": "slsa-framework/verifier",
+      "license": "Apache-2.0",
+      "role": "provenance-tooling",
+      "status": "selected",
+      "replacement_loc": 2000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "DSSE/reference signing",
+      "repo": "secure-systems-lab/securesystemslib",
+      "license": "MIT",
+      "role": "provenance-runtime",
+      "status": "selected",
+      "replacement_loc": 2000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "Python canonical JSON",
+      "repo": "titusz/jcs or trailofbits/rfc8785.py",
+      "license": "Apache-2.0",
+      "role": "provenance-tooling",
+      "status": "selected",
+      "replacement_loc": 400,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "TypeScript canonical JSON",
+      "repo": "canonicalize npm",
+      "license": "Apache-2.0",
+      "role": "provenance-runtime",
+      "status": "candidate-byte-compat-required",
+      "replacement_loc": 400,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "Rust canonical JSON",
+      "repo": "evik42/serde-json-canonicalizer",
+      "license": "MIT",
+      "role": "provenance-runtime",
+      "status": "selected",
+      "replacement_loc": 800,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "AT Protocol writes",
+      "repo": "MarshalX/atproto + @atproto/api",
+      "license": "MIT",
+      "role": "runtime",
+      "status": "already-used",
+      "replacement_loc": 5000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "content-addressed storage",
+      "repo": "ipfs/kubo",
+      "license": "MIT OR Apache-2.0 transition/dual",
+      "role": "runtime-service",
+      "status": "already-used-optional",
+      "replacement_loc": 10000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "ERC-8183 reference",
+      "repo": "erc-8183/base-contracts",
+      "license": "MIT",
+      "role": "interop-reference",
+      "status": "selected",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "ERC-8004 identity/reputation SDK",
+      "repo": "agent0lab/agent0-ts",
+      "license": "MIT",
+      "role": "interop-runtime-or-reference",
+      "status": "selected-evaluate-before-runtime",
+      "replacement_loc": 5000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "ACTP comparison/interop",
+      "repo": "agirails/actp-kernel + sdk-js + aips",
+      "license": "Apache-2.0",
+      "role": "competitor-reference",
+      "status": "selected",
+      "replacement_loc": 4000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "DAN comparison/interop",
+      "repo": "DAN-Protocol/dan-protocol",
+      "license": "Apache-2.0",
+      "role": "competitor-reference",
+      "status": "selected",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "Society comparison/interop",
+      "repo": "societycomputer/society-protocol",
+      "license": "MIT",
+      "role": "competitor-reference",
+      "status": "selected",
+      "replacement_loc": 4000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "Olas comparison",
+      "repo": "valory-xyz/open-autonomy + open-aea",
+      "license": "Apache-2.0",
+      "role": "competitor-reference",
+      "status": "selected-reference-only",
+      "replacement_loc": 8000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "Allora comparison",
+      "repo": "allora-network/allora-chain",
+      "license": "Apache-2.0",
+      "role": "competitor-reference",
+      "status": "selected-reference-only",
+      "replacement_loc": 5000,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "ACP interop",
+      "repo": "@virtuals-protocol/acp-node",
+      "license": "ISC metadata; verify repo",
+      "role": "competitor-reference",
+      "status": "verify-before-vendoring",
+      "replacement_loc": 2500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "TermiX interop",
+      "repo": "TermiX-official/termix-sdk-ts",
+      "license": "MIT",
+      "role": "competitor-reference",
+      "status": "selected",
+      "replacement_loc": 1500,
+      "measurement": "conservative-estimate"
+    },
+    {
+      "capability": "license/SBOM tooling",
+      "repo": "oss-review-toolkit/ort + anchore/syft + anchore/grype + anchore/grant + EmbarkStudios/cargo-deny + raimon49/pip-licenses + license-checker + boyter/scc",
+      "license": "Apache-2.0/MIT/BSD-3-Clause",
+      "role": "compliance-tooling",
+      "status": "selected",
+      "replacement_loc": 10000,
+      "measurement": "conservative-estimate"
+    }
+  ],
+  "excluded": [
+    {
+      "repo": "Coral-Protocol/coral-server",
+      "reason": "no license detected; do not vendor or copy"
+    },
+    {
+      "repo": "Coral-Protocol/Anemoi",
+      "reason": "no license detected; do not vendor or copy"
+    },
+    {
+      "repo": "Swarm-Base/swarmbase",
+      "reason": "no license detected/all-rights-reserved posture; documentation comparison only"
+    },
+    {
+      "repo": "garyyang-finchip/swarm-ai-framework",
+      "reason": "unclear/empty license file; use CC0 ERC-8447 spec text only unless fixed"
+    },
+    {
+      "repo": "facebookresearch/Meta_SecAlign",
+      "reason": "mixed/non-commercial code; optional isolated model-weight comparison only after license separation"
+    },
+    {
+      "repo": "Nango integration-templates",
+      "reason": "custom/unaudited license"
+    },
+    {
+      "repo": "Composio/Arcade",
+      "reason": "closed source"
+    },
+    {
+      "repo": "cookie-store decryption tooling",
+      "reason": "infostealer-shaped threat model"
+    }
+  ],
+  "base_commit": "a8ad5d6"
+}

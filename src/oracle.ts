@@ -46,6 +46,37 @@ export async function signVerdict(
   return { sig, pubkey: cfg.oraclePubkeyHex };
 }
 
+export interface VerdictV2Pins {
+  modelPin: string;
+  certPin: string;
+  harnessPin: string;
+  rubricPin: string;
+  tracePin: string;
+}
+
+/** wide-verdict-v2 binds the economic verdict to the certified model,
+ * harness/rubric, and exact replay trace. The pipe-delimited envelope is
+ * intentionally stable because NEAR/ICP verify the same bytes in-consensus. */
+export function verdictV2Message(
+  marketId: string, claimHash: string, verdict: "accept" | "reject", deadline: string,
+  pins: VerdictV2Pins,
+): string {
+  return `wide-verdict-v2|${marketId}|${claimHash}|${verdict}|${deadline}|${pins.modelPin}|${pins.certPin}|${pins.harnessPin}|${pins.rubricPin}|${pins.tracePin}`;
+}
+
+export async function signVerdictV2(
+  cfg: OracleConfig,
+  marketId: string,
+  claimHash: string,
+  verdict: "accept" | "reject",
+  deadline: string,
+  pins: VerdictV2Pins,
+): Promise<{ sig: string; pubkey: string; message: string }> {
+  const message = verdictV2Message(marketId, claimHash, verdict, deadline, pins);
+  const sig = await ed25519Sign(message, cfg.oracleKeyHex);
+  return { sig, pubkey: cfg.oraclePubkeyHex, message };
+}
+
 /** Build the oracle config from env — the oracle's pubkey is provisioned
  * alongside its seed (a one-time `src/oracle-keygen.js` emits the pair). */
 export function oracleEnv(env: {
@@ -118,6 +149,7 @@ export async function oracleVote(
     claimHash?: string;
     verdict: "accept" | "reject";
     verdictSig?: string;
+    verdictPins?: VerdictV2Pins;
   },
 ): Promise<OracleVoteResult> {
   const ops = { accountId: cfg.accountId, secretKey: cfg.secretKey };
@@ -147,6 +179,7 @@ export async function oracleVote(
         marketId: opts.marketId, claimId,
         verdict: opts.verdict, oraclePubkey: cfg.oraclePubkeyHex,
         verdictSig: opts.verdictSig ?? null,
+        verdictPins: opts.verdictPins ?? null,
       },
       gas: GAS, deposit: 2500000000000000000000n,
     }).catch((e) => ({ txHash: "", status: String(e) }));
@@ -167,6 +200,7 @@ export async function oracleVote(
     args: {
       marketId: opts.marketId, oraclePubkey: cfg.oraclePubkeyHex,
       verdictSig: opts.verdictSig ?? null, winningClaimId: claimId,
+      verdictPins: opts.verdictPins ?? null,
     },
     gas: GAS, deposit: 0n,
   }).catch((e) => ({ txHash: "", status: String(e) }));

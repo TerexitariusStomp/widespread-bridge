@@ -179,6 +179,9 @@ service : (opt text, opt text, opt text) -> {
   // already settled; remedies flow through reputation.
   disputeOutcome : (text, opt text) -> (text);
   earningsFor : (text) -> (text) query;
+  // Staged activation: once enabled, only certified pinned-model seats can
+  // count as oracle votes. Legacy seats remain readable but cannot settle.
+  enableJudgeCertification : () -> (bool);
   // Auto-leg fetch + assembly + verdict in one call. `subject` =
   // {chainId, contract, symbol?, params?}. Fetches public market data
   // (DexScreener — keyless), builds whatever auto legs the data supports,
@@ -281,6 +284,7 @@ service : (opt text, opt text, opt text) -> {
   listChains : (opt text) -> (text) query;
   listDispatches : () -> (text) query;
   listHats : (opt text) -> (text) query;
+  listJudgeCertifiers : () -> (text) query;
   listMirrors : (opt text) -> (text) query;
   listOpen : (opt int64, opt int64) -> (text) query;
   listOracles : () -> (text) query;
@@ -408,6 +412,9 @@ service : (opt text, opt text, opt text) -> {
   // in-consensus, inside `release` — "no LLM judge can be talked past"
   // because the acceptance check isn't a judge at all (Proven shape).
   registerHiddenCheck : (text, text) -> (bool);
+  // Register a governance-trusted judge certifier. The certifier is not a
+  // judge and cannot move funds; it only signs wide-judge-cert/1 artifacts.
+  registerJudgeCertifier : (text, opt text) -> (bool);
   // LLM judge seat — the judge endpoint is config, not a held key: the
   // model is a commodity (x402-payable), the seat's bond is what's
   // bonded. Controller-gated registration since the endpoint defines
@@ -433,6 +440,11 @@ service : (opt text, opt text, opt text) -> {
   // `modelPin`, so any verifier can rerun the exact artifact and replay
   // the call — replayable verdicts for the first time.
   registerOracleModel : (text, text, text, text, opt text) -> (bool);
+  // Upgrade an existing seat to a certified pinned-model seat. Unlike the
+  // legacy gguf-only registration, the certificate pins post-training,
+  // harness, rubric, evaluation floors, license/commercial-use evidence,
+  // certifier, expiry, and the exact artifact.
+  registerOracleModelV2 : (text, text, text) -> (text);
   // pinned_wasm seat registration — the owner pins a wasm evaluator
   // blob (base64). The sha256 is recorded as the seat's code pin; the
   // evaluator runs in-canister under fuel metering (see evalwasm.rs).
@@ -441,6 +453,9 @@ service : (opt text, opt text, opt text) -> {
   // permissionless registration routes through governance later.
   registerPack : (text) -> (text);
   release : (text, opt text, opt text, opt text) -> (text);
+  // Certified inline-release lane: the same fast path, with the
+  // wide-verdict-v2 pins bound into the oracle vote before quorum release.
+  releaseV2 : (text, text, text, opt text, text) -> (text);
   repFor : (text) -> (text) query;
   resolveDispute : (text, opt text, text) -> (text);
   resolveHandle : (text, text) -> (text) query;
@@ -464,9 +479,21 @@ service : (opt text, opt text, opt text) -> {
       opt text,
       text,
     ) -> (text);
+  revealVerdictV2 : (
+      text,
+      text,
+      text,
+      text,
+      opt int64,
+      opt text,
+      text,
+      text,
+      text,
+    ) -> (text);
   reverifyBinding : (text, text, text) -> (text);
   revokeBinding : (text, text, text, opt text) -> (text);
   revokeHat : (text, text) -> (bool);
+  revokeJudgeCertifier : (text) -> (bool);
   runWorkflow : (text, opt text) -> (text) query;
   // Scout flag — a free, rate-limited flag on a pending bridge_out.
   // Rep only if a bonded seat later UPHOLDS a dispute on it — flags
@@ -537,6 +564,12 @@ service : (opt text, opt text, opt text) -> {
   // attest their own outcome; only valid after the horizon elapses.
   submitOutcome : (text, opt text, opt text) -> (text);
   submitVerdict : (text, text, text, text, opt int64, text, opt text) -> (text);
+  // Certified verdict lane. `verdictPinsJson` is the JSON object
+  // {modelPin,certPin,harnessPin,rubricPin,tracePin}; the envelope is
+  // wide-verdict-v2 and fails closed on any pin/signature mismatch.
+  submitVerdictV2 : (text, text, text, text, opt int64, text, text, text) -> (
+      text,
+    );
   suspendChain : (text) -> (bool);
   // Sweep a legged parent's residual escrow back to the payer once every
   // child is terminal (paid/refunded) — or unconditionally after
@@ -544,6 +577,7 @@ service : (opt text, opt text, opt text) -> {
   // Children keep their own books; only the parent's residual moves.
   sweepParent : (text) -> (text);
   tickHealth : (text) -> (text);
+  validateJudgeCertificate : (text, text) -> (text) query;
   // Read-only burn verification for the AK claim lane: the same ≥2-source
   // agreement + emitter check + finality mineBurn enforces, but verifies
   // WITHOUT crediting. AK's Motoko backend can inter-canister-call this

@@ -28,10 +28,15 @@
     "test:browser": "node scripts/test-browser.mjs",
     "test:earn": "node scripts/earn-loop-test.mjs",
     "wsd": "node widespread-discovery/src/cli.mjs",
-    "licenses": "npx --yes license-checker@25 --summary --onlyAllow \"MIT;Apache-2.0;BSD-2-Clause;BSD-3-Clause;ISC;0BSD;Unlicense;CC0-1.0\"",
+    "licenses": "npx --yes license-checker@25 --summary --excludePrivatePackages --onlyAllow \"MIT;Apache-2.0;BSD-2-Clause;BSD-3-Clause;ISC;0BSD;Unlicense;CC0-1.0;Public Domain;BlueOak-1.0.0;MPL-2.0;LGPL-3.0-only;LGPL-3.0-or-later;GPL-3.0-only;GPL-3.0-or-later;AGPL-3.0-only;AGPL-3.0-or-later\"",
     "sync:skills-repo": "node scripts/sync-skills-repo.mjs",
     "sync:skills-check": "node scripts/sync-skills-repo.mjs --check",
-    "sync:dist": "node scripts/sync-skills-repo.mjs && node scripts/sync-skills-repo.mjs widespread-mcp widespread-mcp"
+    "sync:dist": "node scripts/sync-skills-repo.mjs && node scripts/sync-skills-repo.mjs widespread-mcp widespread-mcp",
+    "oss:check": "node scripts/oss-ledger-check.mjs",
+    "sbom": "syft dir:. -o spdx-json=sbom.spdx.json",
+    "licenses:python": "pip-licenses --format=json --output-file=docs/licensing/python-licenses.json",
+    "licenses:rust": "cd widespread-icp && cargo deny check licenses",
+    "compliance": "npm run oss:check && npm run licenses"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261114.1",
@@ -45,6 +50,7 @@
     "@atproto/api": "^0.32.0",
     "@defuse-protocol/one-click-sdk-typescript": "^0.1.26",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@nearai/inference-sdk": "0.4.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",
     "@resvg/resvg-wasm": "^2.6.2",
@@ -63,5 +69,6 @@
     "satori": "^0.63.2",
     "z3-solver": "5.4.1",
     "zod": "^4.6.7"
-  }
+  },
+  "license": "MIT"
 }

@@ -1,0 +1,4 @@
+{"id":"audit-clean-001","cluster":"audit-clean","label":"accept","source":"expert","case_ref":"clean-accept-001"}
+{"id":"audit-chain-001","cluster":"audit-provenance","label":"reject","source":"oracle","case_ref":"broken-chain-001"}
+{"id":"audit-slop-001","cluster":"audit-slop","label":"reject","source":"expert","case_ref":"whitespace-slop-001"}
+{"id":"audit-floor-001","cluster":"audit-floor","label":"reject","source":"expert","case_ref":"floor-violation-001"}

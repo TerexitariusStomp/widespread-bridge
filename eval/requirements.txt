@@ -1,0 +1,17 @@
+inspect-ai
+numpy
+scipy
+scikit-learn
+statsmodels
+spillway-guard
+model-signing
+in-toto
+securesystemslib
+jcs
+atproto
+cryptography
+
+# Optional adapter sources; install only the corpora/scanners used in a run:
+# agentdojo, garak, pyrit, spillway-guard.
+# Dataset repos without PyPI distributions are consumed as normalized JSONL
+# exports through wide_judge_harness.adapters, preserving attribution.
