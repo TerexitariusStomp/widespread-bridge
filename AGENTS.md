@@ -251,7 +251,7 @@ cause/burn/pool bps (opt-in via spec.productiveEscrow{vaultId})),
 `caredSet` recipient binding + hard `floors` minimum-balance checks).
 
 Build: `cargo build --release --target wasm32-unknown-unknown` (rustup
-stable via `rust-toolchain.toml`). Test: `cargo test` (50 pocket-ic
+stable via `rust-toolchain.toml`). Test: `cargo test` (60 pocket-ic
 market cases — futarchy, KV replay, mirror lifecycle, cert headers,
 PoPW pathway + hardening (universal settle windows via
 `release`→`finalizeSettle`, seat-party jury exclusion, verified
@@ -260,9 +260,10 @@ owner-dedup + supermajority courts) + collaboration (pro-rata epoch
 accrual, unique-loser salvage, agent leash modes, legged markets +
 sweepParent) + hidden-check settle gates + refusal receipts + Antikrisis deployment (cultural dim, live-ledger
 maximin steering, pack.dim + capitalScore, spec.retro, seedMarket
-underweight) — run with --test-threads=4
-(parallel default overloads the pocket-ic server) + 3 multi-canister
-e2e + 38 lib + candid tests).
+underweight) — run with `--test-threads=4`
+(parallel default overloads the pocket-ic server; if the /tmp user quota
+trips, `mkdir -p ~/tmp-pocketic` and rerun with `TMPDIR=~/tmp-pocketic`).
+The suite also includes 3 multi-canister e2e + 38 lib + candid tests.
 Live-verified incl. real DexScreener outcall in evalAuto. Worker-side
 contract tests: test/icpmock.ts + test/icp-canister.test.ts (9 tests —
 JSON-arg mock mirroring lifecycle/packs/capacity/futarchy/replay/

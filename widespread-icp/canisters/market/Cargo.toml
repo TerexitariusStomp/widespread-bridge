@@ -23,7 +23,7 @@ wasmi = "0.51"
 ic-http-certification = "4.0.1"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "digest", "pkcs8"] }
 hmac = "0.12.1"
-libsecp256k1 = "0.7.2"
+libsecp256k1 = { version = "0.7.2", default-features = false, features = ["static-context"] }
 time = { version = "0.3", features = ["parsing"] }
 
 [dev-dependencies]

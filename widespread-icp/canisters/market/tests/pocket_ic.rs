@@ -2411,3 +2411,31 @@ fn noncommercial_or_bad_signature_certificate_rejected_icp() {
         pay(0), seat_pk, serde_json::to_string(&bad).unwrap(),
     )).unwrap());
 }
+
+#[test]
+fn secp256k1_recovery_works_with_minimal_features() {
+    fn hex_bytes(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+    let digest: [u8; 32] = [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+    ];
+    let sig_bytes = hex_bytes(concat!(
+        "ef37d98cc16ce00a9dbff12a71d3ec9868c3f4320cc11ebb8df1c3baf5468b23",
+        "7111c9efd7b0424e015cb0e7eecdfbab5d54fc66f69c20f9a586eee3854c6ca4",
+    ));
+    let expected = hex_bytes(
+        "02fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af",
+    );
+    let sig = libsecp256k1::Signature::parse_standard_slice(&sig_bytes).unwrap();
+    let msg = libsecp256k1::Message::parse(&digest);
+    assert!((0..=1).any(|recid| {
+        libsecp256k1::recover(&msg, &sig,
+            &libsecp256k1::RecoveryId::parse(recid).unwrap())
+            .map(|pk| pk.serialize_compressed().to_vec() == expected)
+            .unwrap_or(false)
+    }), "no recovery id reproduced the signing key");
+}
