@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 TOOLS="$PWD/.tools/bin"
 [ -x "$TOOLS/syft" ] && export PATH="$TOOLS:$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH"
-mkdir -p sbom/scoped docs/licensing/scoped
+mkdir -p sbom/scoped docs/licensing/scoped sbom/tmp
+export TMPDIR="${COMPLIANCE_TMPDIR:-$PWD/sbom/tmp}"
 
 scan_names=(js python rust-icp rust-near)
 surfaces=(
@@ -14,19 +15,19 @@ surfaces=(
 )
 for item in "${surfaces[@]}"; do
   read -r name target <<<"$item"
-  syft "file:$target" -o "cyclonedx-json=sbom/scoped/$name.cdx.json" >/dev/null
-  syft "file:$target" -o "spdx-json=sbom/scoped/$name.spdx.json" >/dev/null
+  syft "file:$target" -o "cyclonedx-json=sbom/scoped/$name.cdx.json" -o "spdx-json=sbom/scoped/$name.spdx.json" >/dev/null
   grype "sbom:sbom/scoped/$name.cdx.json" -o json > "docs/licensing/scoped/grype-$name.json"
 done
 
-# The serving image is immutable in eval/modal_judge_server.py. Scanning it is
-# opt-in because pulling the GPU image is heavyweight; SCAN_JUDGE_IMAGE=1 makes
-# the exact digest part of this gate rather than relying on a mutable tag.
+# The serving image is built from the pinned text-only Dockerfile used by the
+# Modal deployment. Scanning is opt-in because the GPU image is heavyweight;
+# SCAN_JUDGE_IMAGE=1 builds locally (using cache when possible) and scans that
+# exact derived filesystem rather than the mutable upstream base surface.
 if [ "${SCAN_JUDGE_IMAGE:-0}" = "1" ]; then
-  judge_image="$(python3 -c 'import ast; t=ast.parse(open("eval/modal_judge_server.py").read()); print(next(ast.literal_eval(n.value) for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id=="VLLM_IMAGE" for x in n.targets)))')"
+  python3 -c 'import sys; d=open("eval/judge-vllm-text.Dockerfile").read(); s=open("eval/modal_judge_server.py").read(); base=next((l for l in d.splitlines() if l.startswith("FROM ")),""); bad=None if "@sha256:" in base and "from_dockerfile(\"eval/judge-vllm-text.Dockerfile\")" in s else "judge deployment must use the digest-pinned text Dockerfile"; bad and sys.exit(bad)'
+  docker build -q -f eval/judge-vllm-text.Dockerfile -t widespread-judge-vllm:compliance-scan eval >/dev/null
   scan_names+=(judge-image)
-  syft "registry:$judge_image" -o "cyclonedx-json=sbom/scoped/judge-image.cdx.json" >/dev/null
-  syft "registry:$judge_image" -o "spdx-json=sbom/scoped/judge-image.spdx.json" >/dev/null
+  syft docker:widespread-judge-vllm:compliance-scan -o "cyclonedx-json=sbom/scoped/judge-image.cdx.json" -o "spdx-json=sbom/scoped/judge-image.spdx.json" >/dev/null
   grype "sbom:sbom/scoped/judge-image.cdx.json" -o json > "docs/licensing/scoped/grype-judge-image.json"
 fi
 

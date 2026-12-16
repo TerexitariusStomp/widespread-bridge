@@ -106,23 +106,49 @@ single audited container-image release process.
 
 ## Container surfaces
 
-The certified-judge serving deployment uses an immutable upstream image digest:
+The certified-judge serving deployment now uses the pinned text-only derived
+image in `eval/judge-vllm-text.Dockerfile`. Its immutable upstream base is
+`docker.io/vllm/vllm-openai@sha256:2bc6605febd23ee04e059289f098f85346c403fb43c674df16279ed1aeb7d9ff`
+(vLLM `v0.35.0`, linux/amd64). The derived image removes the optional
+multimodal/KV-connector runtime packages that carried the worst inherited
+exposure (`ffmpeg`, OpenCV, torchcodec, PyNvVideoCodec, and Mooncake), updates
+the vulnerable OS/Python packages needed by the text serving path, removes the
+`uv` installer after build, and restores the `python`/`python3` executables
+required by Modal and the vLLM entrypoint.
+
+`SCAN_JUDGE_IMAGE=1 npm run compliance` builds that Dockerfile locally (using
+Docker layer cache when the input is unchanged) and scans the resulting derived
+filesystem, not merely the upstream base. The scan is opt-in because the GPU
+image is very large. Image extraction uses `sbom/tmp` by default rather than a
+small tmpfs `/tmp`; set `COMPLIANCE_TMPDIR` to override that location. A
+2026-12-16 Syft 1.57.2/Grype 0.122.1 scan of local build
+`widespread-judge-vllm@sha256:4efe52796a7455ceb33ea11f4f94429eae6ded9ff9534f499f0700f476c69369`
+produced **zero high or critical matches**. Grype reported 403 total matches:
+348 medium, 47 low, and 8 negligible. These are match instances rather than
+unique advisories; the remaining medium/low instances are all Ubuntu `deb`
+userland/toolchain matches (96 unique medium advisories and 12 unique low
+advisories), not Python/Rust application dependencies or the removed
+multimodal/ffmpeg stacks. They are a bounded residual exception because the
+vLLM runtime image intentionally carries CUDA/compiler userland needed for its
+kernel/toolchain environment; reassess them on every base-image or Grype-DB
+update. They do not weaken the automatic high/critical failure gate.
+
+This replaces the historical Halo convenience image
 `public.ecr.aws/whitecircle/halo@sha256:d52223b873a9e58f281591b1fb1f149d8fd5a75da2ed44ddb6cf18c729f930db`
-(the `vllm-0.32.0-1.3.0` tag resolved on 2026-12-16). Running
-`SCAN_JUDGE_IMAGE=1 npm run compliance` scans that exact registry image with
-Syft/Grype and includes it in the high/critical gate. The scan is opt-in
-because the compressed image is about 9.5 GiB. The exact digest scan was run on
-2026-12-16 and **fails the gate**. The scan log recorded 4,280 total Grype
-matches, including 8 Critical and 157 High severity match instances; those are
-match instances rather than unique advisories because one CVE can affect
-several installed artifacts. Runtime-relevant triage still left dozens of
-high/critical findings. Confirmed examples include Critical `certifi` and `uv`
-Python advisories with fixed releases available, High `pyasn1`/`dnspython`
-advisories, vLLM 0.32.0 CVEs fixed upstream in 0.33.0, ffmpeg CVEs in bundled
-PyNvVideoCodec binaries, and Debian/OpenSSL/glibc/dbus/gnupg/apt advisories.
-This is measurement evidence that the Halo convenience image is not
-production-clean, not a clean-image claim; using it for further judge
-measurements must not be represented as passing container compliance.
+(`vllm-0.32.0-1.3.0`). The exact digest scan of that old image on 2026-12-16
+failed badly: 4,280 total Grype matches, including 8 Critical and 157 High
+severity match instances. That measurement remains evidence that the Halo
+image was not production-clean; it must not be treated as a clean-image
+baseline.
+
+The derived image is source-pinned and compliance-scanned, but it is not yet an
+immutable registry-published production digest. Modal builds the same pinned
+Dockerfile through `modal.Image.from_dockerfile`; the scan therefore validates
+the exact locally built filesystem while the deployed-build digest remains
+operationally bounded by Modal's build of the same input. Publishing the built
+image to an immutable registry digest and pinning that digest remains the
+stronger final promotion step. No redeployed live judge endpoint is claimed
+here.
 
 The repository also has development container definitions (`Dockerfile` and
 `marketplace/Dockerfile`), but no committed production digest for images built

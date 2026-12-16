@@ -87,11 +87,26 @@ measured on the `more-*` semantic cluster.
 A measurement-only Modal app `wide-judge-cert-olmo31-instruct` has been
 deployed at
 `https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run`
-serving `olmo-3.1-32b-instruct` with max model length 8192. It uses the same
-Halo vLLM convenience image whose exact digest currently fails container
-compliance, so it is not production-clean infrastructure. The endpoint still
+serving `olmo-3.1-32b-instruct` with max model length 8192. That historical
+measurement deployment used the Halo vLLM convenience image whose exact digest
+fails container compliance, so it was not production-clean infrastructure. The
+deployment source has since migrated to the pinned text-only vLLM 0.35.0
+derived image in `eval/judge-vllm-text.Dockerfile`; no live endpoint has yet
+been redeployed or re-measured on that replacement image. The endpoint still
 has `request_response_binding: none`; it can measure behavior but cannot prove
 which weights executed.
+
+When valid Modal credentials are available, the OLMo measurement deployment is:
+
+```sh
+JUDGE_MODEL_ID=allenai/Olmo-3.1-32B-Instruct \
+JUDGE_MODEL_REVISION=ac0587e4a7744a551c059d8cd17ba220bc940dae \
+JUDGE_SERVED_MODEL=olmo-3.1-32b-instruct \
+JUDGE_MODEL_DIR=/models/olmo31-instruct \
+VLLM_DENSE=1 MODAL_APP_NAME=wide-judge-cert-olmo31-instruct \
+MODAL_VOLUME_NAME=olmo31-judge-cache MAX_MODEL_LEN=8192 \
+modal deploy eval/modal_judge_server.py
+```
 
 The first completed OLMo measurement is
 `certifications/olmo31-instruct-af5e0df64e7d.json` (pin
@@ -134,8 +149,9 @@ or production readiness: two acceptable candidates were falsely rejected
 (`sealed-clean-001` and `contest-floor-001-c2`), contest winner accuracy was
 0.75, nuisance formatting flipped 1/4 paired verdicts, the rows are a validation
 set reused during harness iteration rather than a private untouched holdout,
-the endpoint has `request_response_binding: none`, the convenience serving
-image has not passed exact digest container compliance, and the signature is a
+the endpoint has `request_response_binding: none`, the measurement deployment
+used the non-compliant convenience serving image and has not yet been
+redeployed on the compliance-scanned replacement image, and the signature is a
 local measurement-certifier signature rather than an independent production
 certifier endorsement. Production registration still requires a deployment-
 trusted certifier key and operational separation appropriate to the threat
@@ -144,7 +160,9 @@ model.
 ## Modal/deliberate-v2 endpoint
 
 The current live Modal app is `wide-judge-cert-deliberate-v2`, reproducibly
-deployable with `eval/modal_judge_server.py`. vLLM 0.32 startup logs identify
+deployable with `eval/modal_judge_server.py`; the deployment source now uses
+the pinned text-only vLLM 0.35.0 derived image, but the live app has not yet
+been redeployed with it. Historical vLLM 0.32 startup logs identify
 `/models/deliberate-v2-repo` served as `more-gptoss-deliberate-v2` with the
 gpt-oss reasoning parser and the artifact's pinned harmony chat template. The
 Hugging Face artifact being certified is `Terexitarius2/more-gptoss-deliberate-v2` at revision
@@ -380,6 +398,16 @@ The remeasurement does not activate a certified production seat:
   production certificate still needs a fresh credentialed behavioral run, a
   trusted certifier signature, and registration only after the passing seat's
   exact artifact binding verifies; endpoint URLs and logs remain insufficient.
+- The serving-image migration is source-complete but not live-complete. The
+  pinned derived vLLM 0.35.0 text-only image scan has zero high/critical
+  Grype matches. The exact artifact architectures resolve in that image
+  (`Olmo3ForCausalLM` through the bundled Transformers 5.25.1 fallback and
+  `GptOssForCausalLM` natively), and both dense OLMo and MoE deliberate-v2
+  command lines parse under vLLM 0.35.0. However, no credentialed redeploy has
+  yet been performed; consequently, no GPU startup or health smoke test has
+  run on the replacement image, and no fresh behavioral measurement exists
+  under that image. The image also remains a source-pinned Modal Dockerfile
+  build rather than an immutable registry-published final digest.
 - Public mainnet RPC shows the configured NEAR contract account
   `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
   with markets/oracles, but `validateJudgeCertificate` resolves as
@@ -399,7 +427,10 @@ The remeasurement does not activate a certified production seat:
 - No ICP mainnet `canister_ids.json` exists in this checkout. The canister
   implementation is locally tested, but mainnet deployment requires a secure
   funded dfx identity/cycles; the insecure local `default` identity is not an
-  acceptable mainnet controller.
+  acceptable mainnet controller. `widespread-icp/deploy.sh` now fail-closes
+  before a mainnet build if the selected identity is `default`, `anonymous`,
+  or unavailable, unless `ALLOW_INSECURE_MAINNET_IDENTITY=1` is deliberately
+  set for an exceptional non-production recovery operation.
 
 The normalized external hostile export currently contains bounded, attributed
 rows normalized from AgentDojo, Eggshell, INFUSE, PIArena/InjecAgent, and

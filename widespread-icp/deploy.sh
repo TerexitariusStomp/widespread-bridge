@@ -14,6 +14,16 @@ cd "$(dirname "$0")"
 DFX="${DFX:-$HOME/.local/share/dfx/bin/dfx}"
 NETWORK="${NETWORK:-local}"
 
+if [ "$NETWORK" = "ic" ]; then
+  IDENTITY="$($DFX identity whoami 2>/dev/null || echo unknown)"
+  if { [ "$IDENTITY" = "default" ] || [ "$IDENTITY" = "anonymous" ] || [ "$IDENTITY" = "unknown" ]; } \
+      && [ "${ALLOW_INSECURE_MAINNET_IDENTITY:-0}" != "1" ]; then
+    echo "refusing mainnet deploy with insecure/unselected dfx identity '$IDENTITY'" >&2
+    echo "create/select a password-protected or hardware-backed funded identity first" >&2
+    exit 1
+  fi
+fi
+
 echo "== build =="
 cargo build --release --target wasm32-unknown-unknown
 

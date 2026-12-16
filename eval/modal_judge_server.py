@@ -7,7 +7,8 @@ Deploy from the repository root with:
 The Modal secret `wide-judge-cert-v2` must contain `MODEL_API_KEY`. Proxy
 credentials stay outside the repository. Environment variables select the
 immutable Hugging Face revision, app, cache volume, dense/MoE parser args, GPU,
-and served model name; defaults preserve deliberate-v2.
+and served model name; defaults preserve deliberate-v2. The serving image is the
+pinned text-only derived image in eval/judge-vllm-text.Dockerfile.
 """
 
 import json
@@ -21,12 +22,9 @@ MODEL_ID = os.environ.get("JUDGE_MODEL_ID", "Terexitarius2/more-gptoss-deliberat
 MODEL_REVISION = os.environ.get("JUDGE_MODEL_REVISION", "b940f14f3a9e0ceba25f8e8eaa75e01767dc32ad")
 SERVED_MODEL = os.environ.get("JUDGE_SERVED_MODEL", "more-gptoss-deliberate-v2")
 VLLM_PORT = 8000
-VLLM_IMAGE = "public.ecr.aws/whitecircle/halo@sha256:d52223b873a9e58f281591b1fb1f149d8fd5a75da2ed44ddb6cf18c729f930db"  # vllm-0.32.0-1.3.0
-
 app = modal.App(os.environ.get("MODAL_APP_NAME", "wide-judge-cert-deliberate-v2"))
 image = (
-    modal.Image.from_registry(VLLM_IMAGE, add_python="3.12")
-    .pip_install("modal==1.7.0", "huggingface_hub==1.4.1")
+    modal.Image.from_dockerfile("eval/judge-vllm-text.Dockerfile")
     .env({
         "JUDGE_MODEL_ID": MODEL_ID,
         "JUDGE_MODEL_REVISION": MODEL_REVISION,
@@ -68,6 +66,7 @@ def serve() -> None:
             "chat_template.jinja",
             "config.json",
             "generation_config.json",
+            "model.safetensors",
             "model-*.safetensors",
             "model.safetensors.index.json",
             "tokenizer.json",
@@ -101,15 +100,10 @@ def serve() -> None:
         "--moe-backend", "triton",
         "--max-model-len", os.environ.get("MAX_MODEL_LEN", "16384"),
         "--gpu-memory-utilization", os.environ.get("GPU_MEM_UTIL", "0.85"),
-        "--enable-auto-tool-choice",
-        "--tool-parser-plugin", "/opt/gpt_oss_text_tool_parser.py",
-        "--tool-call-parser", "gpt_oss_text",
-        "--reasoning-parser-plugin", "/opt/gpt_oss_reasoning_parser.py",
         "--reasoning-parser", "openai_gptoss",
         "--chat-template", str(repo_dir / "chat_template.jinja"),
         ]),
         "--enable-prefix-caching",
-        "--enable-scale-out",
         "--api-key", os.environ["MODEL_API_KEY"],
     ]
     subprocess.Popen(command)
