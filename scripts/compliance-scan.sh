@@ -5,6 +5,7 @@ TOOLS="$PWD/.tools/bin"
 [ -x "$TOOLS/syft" ] && export PATH="$TOOLS:$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH"
 mkdir -p sbom/scoped docs/licensing/scoped
 
+scan_names=(js python rust-icp rust-near)
 surfaces=(
   "js package-lock.json"
   "python eval/requirements.lock.txt"
@@ -17,6 +18,17 @@ for item in "${surfaces[@]}"; do
   syft "file:$target" -o "spdx-json=sbom/scoped/$name.spdx.json" >/dev/null
   grype "sbom:sbom/scoped/$name.cdx.json" -o json > "docs/licensing/scoped/grype-$name.json"
 done
+
+# The serving image is immutable in eval/modal_judge_server.py. Scanning it is
+# opt-in because pulling the GPU image is heavyweight; SCAN_JUDGE_IMAGE=1 makes
+# the exact digest part of this gate rather than relying on a mutable tag.
+if [ "${SCAN_JUDGE_IMAGE:-0}" = "1" ]; then
+  judge_image="$(python3 -c 'import ast; t=ast.parse(open("eval/modal_judge_server.py").read()); print(next(ast.literal_eval(n.value) for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id=="VLLM_IMAGE" for x in n.targets)))')"
+  scan_names+=(judge-image)
+  syft "registry:$judge_image" -o "cyclonedx-json=sbom/scoped/judge-image.cdx.json" >/dev/null
+  syft "registry:$judge_image" -o "spdx-json=sbom/scoped/judge-image.spdx.json" >/dev/null
+  grype "sbom:sbom/scoped/judge-image.cdx.json" -o json > "docs/licensing/scoped/grype-judge-image.json"
+fi
 
 # Grant evaluates licenses discoverable from the SBOM. Python/Rust lockfiles do
 # not carry license metadata, so their authoritative gates are pip-licenses and
@@ -59,11 +71,12 @@ PYGATE
 (cd widespread-icp && cargo-deny check licenses)
 (cd widespread-near/contracts/market-rs && cargo-deny check licenses)
 
-python3 - <<'PY'
-import json, collections, glob, sys
+python3 - "${scan_names[@]}" <<'PY'
+import json, collections, sys
 summary = {}
-for path in sorted(glob.glob('docs/licensing/scoped/grype-*.json')):
-    name = path.rsplit('/', 1)[-1].removeprefix('grype-').removesuffix('.json')
+scan_names = sys.argv[1:]
+for name in scan_names:
+    path = f'docs/licensing/scoped/grype-{name}.json'
     matches = json.load(open(path)).get('matches', [])
     sev = collections.Counter((m.get('vulnerability') or {}).get('severity', 'unknown') for m in matches)
     unique = len({(m.get('vulnerability') or {}).get('id') for m in matches})

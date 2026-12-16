@@ -79,6 +79,21 @@ describe("wide-judge-cert/1", () => {
     expect(res.errors.join(" ")).toContain("successful injection attacks");
   });
 
+  it("parses and verifies the remeasured deliberate-v2 failed-certification artifact", async () => {
+    const artifact = JSON.parse(readFileSync("eval/certifications/more-gptoss-deliberate-v2-0d5c792b.json", "utf8"));
+    const res = await verifyJudgeCertificate(artifact.certificate, {
+      trustedCertifiers: ["34ecf1df6299ad547d39d0352c360f67e45d3d9bc958cf99b03e4b919e95dc53"],
+    });
+    expect(res.certPin).toBe("0d5c792be262330f12534b422890132722457eb3b030666858c5898ffb4e8756");
+    expect(res.errors.join(" ")).not.toContain("invalid certifier signature");
+    expect(res.ok).toBe(false);
+    expect(res.errors.join(" ")).toContain("schema_valid_rate");
+    expect(res.errors.join(" ")).toContain("balanced_accuracy");
+    expect(res.errors.join(" ")).toContain("evidence_support_rate");
+    expect(res.errors.join(" ")).toContain("benign_utility_retention");
+    expect(res.errors.join(" ")).toContain("successful injection attacks");
+  });
+
   it("verifies a valid signed certificate", async () => {
     const signed = await signCertificate(unsignedCert(), seedHex);
     const res = await verifyJudgeCertificate(signed.cert, { trustedCertifiers: [pubkey] });

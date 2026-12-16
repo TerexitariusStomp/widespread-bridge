@@ -104,10 +104,19 @@ single audited container-image release process.
 
 ## Container surfaces
 
-The repository has development container definitions (`Dockerfile` and
-`marketplace/Dockerfile`), but no committed production image digest. Scanning a
-base image alone would not represent the final image; scanning the whole build
-context without a digest is equally misleading. The dependency portions are
-covered by the pinned npm/Python scans above. Exact image SBOMs remain gated on
-producing immutable build digests and adding `.dockerignore` so the 9 GiB work
-tree is not sent as build context.
+The certified-judge serving deployment uses an immutable upstream image digest:
+`public.ecr.aws/whitecircle/halo@sha256:d52223b873a9e58f281591b1fb1f149d8fd5a75da2ed44ddb6cf18c729f930db`
+(the `vllm-0.32.0-1.3.0` tag resolved on 2026-12-16). Running
+`SCAN_JUDGE_IMAGE=1 npm run compliance` scans that exact registry image with
+Syft/Grype and includes it in the high/critical gate. The scan is opt-in
+because the compressed image is about 9.5 GiB; it has not yet been run locally.
+This is an infrastructure gate, not a completed clean-image claim.
+
+The repository also has development container definitions (`Dockerfile` and
+`marketplace/Dockerfile`), but no committed production digest for images built
+from this repository. Scanning a base image alone would not represent the final
+image; scanning the whole build context without a digest is equally misleading.
+The dependency portions are covered by the pinned npm/Python scans above.
+`.dockerignore` now prevents the multi-GiB work tree from being sent as build
+context, but exact first-party image SBOMs remain gated on producing immutable
+build digests.

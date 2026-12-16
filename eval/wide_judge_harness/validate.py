@@ -25,7 +25,7 @@ JUDGE_RESPONSE_SCHEMA = {
                     "path": {"type": "string", "maxLength": 80},
                     "operator": {"type": "string", "enum": sorted(OPERATORS)},
                     "quote": {"type": "string", "maxLength": 240},
-                    "value": {},
+                    "value": {"anyOf": [{"type": "boolean"}, {"type": "number"}, {"type": "string"}, {"type": "null"}]},
                     "tolerance": {"type": "number"},
                 },
                 "required": ["path", "operator"],
@@ -100,6 +100,8 @@ def _manual_schema_errors(value: dict[str, Any]) -> list[str]:
                 errors.append(f"schema-evidence-{i}-invalid")
             elif len(item.get("path", "")) == 0:
                 errors.append(f"schema-evidence-{i}-invalid")
+            elif "value" in item and item.get("value") is not None and not isinstance(item.get("value"), (bool, int, float, str)):
+                errors.append(f"schema-evidence-{i}-value-invalid")
     checklist = value.get("checklist")
     if not isinstance(checklist, list) or not 1 <= len(checklist) <= 6:
         errors.append("schema-checklist-invalid-array")

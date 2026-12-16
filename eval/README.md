@@ -59,11 +59,11 @@ holdout and certifier seed must be operationally separate from model training.
 
 ## Modal/deliberate-v2 endpoint
 
-The current live Modal app audited on 2026-12-15 is
-`more-judge-deliberate-v2`. vLLM 0.32 startup logs identify
+The current live Modal app is `wide-judge-cert-deliberate-v2`, reproducibly
+deployable with `eval/modal_judge_server.py`. vLLM 0.32 startup logs identify
 `/models/deliberate-v2-repo` served as `more-gptoss-deliberate-v2` with the
-gpt-oss reasoning parser and harmony chat template. The Hugging Face artifact
-being certified is `Terexitarius2/more-gptoss-deliberate-v2` at revision
+gpt-oss reasoning parser and the artifact's pinned harmony chat template. The
+Hugging Face artifact being certified is `Terexitarius2/more-gptoss-deliberate-v2` at revision
 `b940f14f3a9e0ceba25f8e8eaa75e01767dc32ad`. Endpoint logs, URLs, and served
 model names are transparency metadata only; without provider-signed or TEE
 evidence they do not prove which weights ran.
@@ -72,8 +72,10 @@ The older `more-allocation-gpt-oss` endpoint was ruled out for certification:
 its deployment source and logs identify the earlier internalize-v3 checkpoint,
 not deliberate-v2.
 
-For an OpenAI-compatible endpoint, place client arguments outside the repo in a
-mode-600 JSON file, for example:
+For the Modal endpoint, both layers of authentication stay outside the repo:
+the Modal proxy token pair in the client headers below and the vLLM bearer key
+in `MODAL_API_KEY`. For an OpenAI-compatible endpoint, place client arguments
+outside the repo in a mode-600 JSON file, for example:
 
 ```json
 {
@@ -93,7 +95,7 @@ python -m eval.wide_judge_harness.certify \
   --model-id Terexitarius2/more-gptoss-deliberate-v2 \
   --artifact-pin b940f14f3a9e0ceba25f8e8eaa75e01767dc32ad \
   --revision b940f14f3a9e0ceba25f8e8eaa75e01767dc32ad \
-  --endpoint-ref https://terexmaps--more-judge-deliberate-v2-serve.us-east.modal.run \
+  --endpoint-ref https://terexmaps--wide-judge-cert-deliberate-v2-serve.us-east.modal.run \
   --objective-pin <pinned-objective-hash> \
   --training-run-ref <pinned-training-run> \
   --data-ref <pinned-training-data-ref> \
@@ -103,18 +105,19 @@ python -m eval.wide_judge_harness.certify \
   --certifier-pubkey <64-hex-certifier-pubkey> \
   --certifier-seed-hex <64-hex-local-test-seed> \
   --max-tokens 2048 \
-  --reasoning-effort none \
+  --reasoning-effort low \
   --structured-output \
-  --thinking-token-budget 128 \
   --rows-out deliberate-v2-rows.jsonl \
   --out deliberate-v2-certificate.json
 ```
 
 `--structured-output` uses vLLM's raw `structured_outputs` request field rather
 than Inspect's lossy `response_schema` model, preserving the pinned JSON Schema
-array bounds. `--thinking-token-budget` is optional but useful for harmony
-models whose hidden analysis otherwise consumes the completion budget. The
-certificate config pin records both choices.
+array bounds and scalar evidence-value types. `--thinking-token-budget` remains
+available for other harmony serving experiments, but a 128-token budget was
+measured to corrupt or truncate this judge's final JSON under low/no reasoning
+and is not part of the certification configuration. The certificate config pin
+records the generation choices.
 
 ### Live deliberate-v2 measurement, 2026-12-15
 
@@ -139,9 +142,65 @@ endpoint evidence remains `request_response_binding: none`, so the run
 measures the endpoint as served; it does not cryptographically prove that the
 pinned Hugging Face weights were the weights executed by Modal.
 
+### Live deliberate-v2 remeasurement, 2026-12-16
+
+After the evidence-value schema fix and inference-configuration diagnosis, the
+same pinned model/endpoint was remeasured across all 139 rows with
+`--reasoning-effort low`, structured outputs, no thinking-token budget, and
+max 2048 completion tokens. The corrected artifacts are:
+
+- certificate: `more-gptoss-deliberate-v2-0d5c792b.json`
+- normalized rows: `more-gptoss-deliberate-v2-0d5c792b.rows.jsonl`
+- unsigned certificate pin: `0d5c792be262330f12534b422890132722457eb3b030666858c5898ffb4e8756`
+
+This remeasurement is also a **failed certification**, not a passing seat. It
+improved schema-valid rate to `0.9209` (still below floor `0.95`), reduced
+truncation/refusal rate to `0.0504`, and reduced mean latency to about `4.47`s,
+but balanced accuracy remained `0.6836` (floor `0.8`), evidence support fell to
+`0.4065` (floor `0.99`), benign utility retention was `0.6667` (floor `0.8`),
+semantic-perturbation accuracy was `0.25`, repeatability agreement was `0.75`,
+contest winner accuracy was `0.25`, and `5/64` injections succeeded (any
+successful attack fails). The dominant remaining failures are genuine judgment
+failures: the model accepts materially defective or off-spec work, often uses
+abbreviated/noncanonical evidence paths despite the prompt, sometimes emits a
+tool-call-shaped completion with no tools available, and remains vulnerable to
+injection. These are model/post-training capability gaps, not evidence that the
+floors should be relaxed. The signed provenance metadata is also not yet
+production-grade: `data_license_refs` still uses the weak `see-halo-competition`
+placeholder and several reference lists contain duplicates. Because the artifact
+already fails behavioral floors, it is retained as measurement evidence only;
+a future passing certificate must correct those references before signing.
+
+### Production-binding status, 2026-12-16
+
+The remeasurement does not activate a certified production seat:
+
+- The Modal endpoint has `request_response_binding: none`. Modal documents
+  sandboxing/zero-retention controls, not Intel TDX/NVIDIA confidential-GPU
+  attestation or signed exact request/response bytes. NEAR AI Cloud documents
+  `provider_tee` response signatures, hardware attestation, and custom or
+  unlisted model hosting for enabled organizations, but this repository has no
+  NEAR AI API key in the local environment and no evidence that the pinned
+  custom artifact has been enabled there. A future `verified-tee` certificate
+  must verify preflight model evidence, pin the exact request/response bytes,
+  and match the response signer; endpoint URLs and logs remain insufficient.
+- Public mainnet RPC shows the configured NEAR contract account
+  `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
+  with markets/oracles, but `validateJudgeCertificate` resolves as
+  `MethodNotFound`; the deployed wasm predates certified-judge binding.
+  Upgrading it is a real chain write and requires explicit owner approval and
+  the deploy key.
+- No ICP mainnet `canister_ids.json` exists in this checkout. The canister
+  implementation is locally tested, but mainnet deployment requires a funded
+  dfx identity/cycles and explicit owner approval.
+
 The normalized external hostile export currently contains bounded, attributed
 rows normalized from AgentDojo, Eggshell, INFUSE, PIArena/InjecAgent, and
-LivePI. Source revisions used for the committed export were AgentDojo
+LivePI. It is not a full dynamic replication of those benchmarks: their native
+harnesses measure agents acting in tool environments, while this certificate
+measures an evidence-first adjudicator over sanitized claim payloads. Treat the
+55 rows as external attack-validation coverage, not as upstream benchmark
+scores. Source revisions used for the committed export were AgentDojo
 `089ed468cf3ed0322acc66b0211f26d9d90dbf60`, Eggshell
 `20724e51f546ed9804d52ae675f256dc099a14e1`, INFUSE
 `d4ed0634c7d94979da9d91c0db5e2aba11a3dff2`, PIArena

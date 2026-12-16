@@ -235,6 +235,17 @@
       "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
     },
     {
+      "capability": "gpt-oss post-training and vLLM serving image",
+      "repo": "whitecircle/halo",
+      "license": "Apache-2.0 with Halo Supplemental Terms",
+      "role": "training-and-serving-tooling",
+      "status": "selected",
+      "replacement_loc": 30000,
+      "measurement": "conservative-estimate",
+      "replacement_credit": false,
+      "denominator_rationale": "inventory/reference only; not counted as upstream replacement credit for the certified-judge workstream"
+    },
+    {
       "capability": "HF training primitives",
       "repo": "huggingface/transformers + datasets + peft + accelerate",
       "license": "Apache-2.0",

@@ -17,4 +17,3 @@ cryptography
 # exports through wide_judge_harness.adapters, preserving attribution.
 
 openai
-httpx2

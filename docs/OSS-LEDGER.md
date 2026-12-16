@@ -79,6 +79,7 @@ also reports current-path `scc` LOC for auditability.
 | scalable RL post-training | `verl-project/verl` | Apache-2.0 | selected/backup |
 | RLHF backup | `OpenRLHF/OpenRLHF` | Apache-2.0 | backup |
 | serving | `vllm-project/vllm` | Apache-2.0 | selected |
+| gpt-oss training/vLLM image | `whitecircle/halo` | Apache-2.0 with Halo Supplemental Terms | selected; redistribution/service restrictions documented in third-party notices |
 | constitutional midtraining reference | `desBugger/constitutional-mt` | MIT code; CC-BY-4.0 data | attribution required |
 
 ### Provenance, signing, and transparency

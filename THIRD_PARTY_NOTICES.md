@@ -38,6 +38,12 @@ unmeasured `<0.2%` claim.
 - hermes-agent — MIT (agent runtime)
 - nostr-tools — Unlicense
 - MPL-licensed imaging/font transitive dependencies — MPL-2.0 where present
+- Halo — Apache-2.0 with Supplemental Terms (White Circle, PBC). Widespread uses
+  the Halo-trained model artifact and Halo/vLLM serving image; it does not offer
+  Halo as a training service. The supplemental terms require preservation of the
+  Halo License on redistribution, Training-as-a-Service review above the stated
+  revenue threshold, and model-card attribution when the stated annual-revenue
+  threshold applies.
 
 ## Certified-judge OSS inventory
 
