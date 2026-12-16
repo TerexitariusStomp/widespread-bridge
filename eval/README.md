@@ -419,14 +419,14 @@ The passing measurement does not activate a certified production seat:
   smoke completion, and completed the fresh 147-row measurement documented
   above. The image still remains a source-pinned Modal Dockerfile build rather
   than an immutable registry-published final digest.
-- Worker deployment of the certified-judge routes is source-complete but not
-  live-complete. `wrangler deploy --dry-run` passes and the live worker still
-  returns 404 for `/api/judge/certs` and `/api/judge/scorecards`, but a
-  2026-12-16 `wrangler deploy` attempt failed before upload with Cloudflare
-  authentication error 10000: the configured account id
-  `46966abcfb8f1245ec055842177edcb2` is not one of the accounts visible to the
-  current OAuth token. No worker deployment occurred; publishing the routes
-  requires credentials with access to the configured account.
+- Worker deployment of the certified-judge routes is live as of 2026-12-16
+  (version `f5a5b33d-aa09-4fca-8a01-ae49284e757e`). `/api/judge/certs` and
+  `/api/judge/scorecards` now return 200 on the production worker. The initial
+  deployment attempt failed because the default Wrangler profile lacked access
+  to the configured Widespread account; the successful deployment used the
+  existing `springforth` profile, which does have that account scoped. The
+  roster is still empty because no production `JUDGE_CERTIFIERS` trust root or
+  admin-authorized certificate publication has been configured.
 - Public mainnet RPC shows the configured NEAR contract account
   `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
   with markets/oracles, but `validateJudgeCertificate` resolves as
