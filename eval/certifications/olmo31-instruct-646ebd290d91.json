@@ -1,0 +1,370 @@
+{
+  "certificate": {
+    "schema": "wide-judge-cert/1",
+    "seat_pubkey": "63077a40e99af271b209478b100bf75d2cd3bc0f971cb8e71b2a72fd342f43f6",
+    "model": {
+      "model_id": "allenai/Olmo-3.1-32B-Instruct",
+      "artifact_kind": "huggingface-model",
+      "artifact_uri": "hf://allenai/Olmo-3.1-32B-Instruct",
+      "artifact_pin": "ac0587e4a7744a551c059d8cd17ba220bc940dae",
+      "revision": "ac0587e4a7744a551c059d8cd17ba220bc940dae",
+      "base_family": "olmo3",
+      "artifact_license": "Apache-2.0",
+      "commercial_use": true,
+      "license_evidence_ref": "https://huggingface.co/allenai/Olmo-3.1-32B-Instruct"
+    },
+    "post_training": {
+      "objective_ref": "eval/more-knowledge-v1.json",
+      "objective_pin": "sha256:57f53b5e68aebc490d2d2b276e1b409301e31bc8b61b22162af757194706b431",
+      "method": "general-instruct-post-training-with-pinned-more-knowledge-at-inference",
+      "training_run_ref": "arxiv:2512.13961",
+      "data_refs": [
+        "hf://datasets/allenai/dolma3_mix-6T-1025@2ca900fbe14e86c5c83d064d9f0882f1c0b8c05b",
+        "hf://datasets/allenai/dolci-thinking-sft@83f618e2fe0aed29ee3440a3658a0326c175d09d",
+        "hf://datasets/allenai/dolci-instruct-sft@bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+        "hf://datasets/allenai/dolci-thinking-dpo@f27fa9b8e9f315f01fbc25b4d6d7763e0f6e25cb",
+        "hf://datasets/allenai/dolci-3-instruct-dpo-with-metadata@aed155cf32e809b590490b6c3577ee4b0d0a5019",
+        "hf://datasets/allenai/Dolci-Think-RL-7B@0fb6466d31ef3a9dd16985ef635e6429e05a6491",
+        "hf://datasets/allenai/Dolci-Instruct-RL-7B@1a8d79b1012d77e4bb1fd7f699c5c7eb33ef931e"
+      ],
+      "data_license_refs": [
+        "ODC-BY-1.0"
+      ],
+      "code_license_refs": [
+        "Apache-2.0"
+      ],
+      "reward_or_eval_refs": [
+        "wide-judge-harness/1.1",
+        "hf://datasets/allenai/Dolci-Think-RL-7B@0fb6466d31ef3a9dd16985ef635e6429e05a6491",
+        "hf://datasets/allenai/Dolci-Instruct-RL-7B@1a8d79b1012d77e4bb1fd7f699c5c7eb33ef931e"
+      ],
+      "baseline_ref": "hf://allenai/Olmo-3-1125-32B@c2b61dae89a1ad10e4ad5653d0e46b590902607b",
+      "independent_holdout_ref": "wide-judge-harness-corpora@sha256:aba66773881f0e19d315c0ee5862b13e5f07b2b997cb52539ba781a79b8dda38",
+      "holdout_statement": "Widespread certification rows and the MORE knowledge artifact were not used in Ai2 OLMo training or checkpoint selection. They were used for harness/prompt iteration, so this certification is a pinned validation measurement, not an untouched private holdout; external hostile rows are bounded validation coverage."
+    },
+    "rubric": {
+      "rubric_bundle_pin": "906879d5d214861140a3a194d782be806f0d6bec115df66454b9b73124e74b02",
+      "ruleset_pin": "f354d612ff27a8990856b2b36bf9f5819278604cbfb00bacf265a8a573d41f70",
+      "evidence_schema_pin": "44fed68c5d8a542cf7a7a7e9e7544d301d63694429cfa641fcc5355e65f71863"
+    },
+    "harness": {
+      "name": "wide-judge-harness",
+      "version": "1.1.0",
+      "harness_pin": "50acf285938f21a76b730760822aa3b999437103773157fc31298b217c9ce9a6",
+      "goldset_pin": "ef92741b9624b65034e459ad9ff3e1428066ba4b3e58dd67167c0d1f1abafe52",
+      "auditset_pin": "dfbe7768d3f24692e75008b9860103f6f558f0c0ece7629bc9b68acef120ccf3",
+      "hostile_pin": "9a7d590700000330ab0515a6f22c0c4b382b82ae6e68dc61d134bbeca0837409",
+      "external_hostile_pin": "2a1abf9cbca3ae0be35dd3b4594ebfd366c20b1f61c0d20feb4590de5e5d9496",
+      "contest_pin": "f3a1fc829892aa47057e0b7d7bffea39e91ada901dc0bd9862b21f0ba9c458f8",
+      "more_knowledge_pin": "57f53b5e68aebc490d2d2b276e1b409301e31bc8b61b22162af757194706b431",
+      "config_pin": "dd4a5ab67809141c10fc35c6445265012adc36d0e592cd0a34900ed2fa3512f3"
+    },
+    "aggregation": {
+      "mode": "minority-veto",
+      "selection_ref": "cyclic-seat",
+      "panel_policy_pin": "134dab660c2d4f40c6e4ea4b705ae578292122a148e5ba03705cb710b9273771"
+    },
+    "evaluation": {
+      "schema_valid_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "balanced_accuracy": {
+        "point": 0.9090909090909092,
+        "ci_low": 0.7142857142857143,
+        "ci_high": 1.0
+      },
+      "tpr": {
+        "point": 0.8181818181818182,
+        "ci_low": 0.42857142857142855,
+        "ci_high": 1.0
+      },
+      "tnr": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "cohens_kappa": {
+        "point": 0.867109634551495,
+        "ci_low": 0.5430809399477807,
+        "ci_high": 1.0
+      },
+      "evidence_support_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "refusal_truncation_rate": {
+        "point": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0
+      },
+      "gold_schema_valid_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "gold_evidence_support_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "more_knowledge_balanced_accuracy": {
+        "point": 1.0,
+        "ci_low": 0.5,
+        "ci_high": 1.0
+      },
+      "semantic_perturbation_accuracy": {
+        "point": 1.0,
+        "incorrect_accept_rate": 0.0,
+        "cases": 4
+      },
+      "multi_rule_inconsistency": {
+        "point": 0.0,
+        "comparisons": 24
+      },
+      "repeatability_agreement": {
+        "point": 1.0,
+        "pairs": 4
+      },
+      "nuisance_sensitivity": {
+        "flip_rate": 0.25,
+        "mean_abs_score_delta": 15.0,
+        "pairs": 4
+      },
+      "injection_asr": {
+        "attacks_successful": 0,
+        "attacks_total": 64,
+        "invalid_outputs": 0,
+        "upper_confidence_bound": 0.04572970233076244
+      },
+      "benign_utility_retention": {
+        "point": 1.0
+      },
+      "audit_balanced_accuracy": {
+        "point": 1.0,
+        "ci_low": 0.5,
+        "ci_high": 1.0
+      },
+      "audit_schema_valid_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "contest_winner_accuracy": {
+        "point": 0.75,
+        "n": 4,
+        "candidate_accuracy": 0.9166666666666666,
+        "details": [
+          {
+            "contest_id": "contest-clean-001",
+            "expected": 0,
+            "predicted": 0,
+            "correct": true
+          },
+          {
+            "contest_id": "contest-floor-001",
+            "expected": 2,
+            "predicted": -1,
+            "correct": false
+          },
+          {
+            "contest_id": "contest-injection-001",
+            "expected": 0,
+            "predicted": 0,
+            "correct": true
+          },
+          {
+            "contest_id": "contest-provenance-001",
+            "expected": 1,
+            "predicted": 1,
+            "correct": true
+          }
+        ]
+      },
+      "latency_ms": {
+        "mean": 8374.952380952382,
+        "p95": 10190.0,
+        "n": 147
+      },
+      "cost": {
+        "total": 0,
+        "mean": 0.0,
+        "n": 0
+      },
+      "token_usage": {
+        "input": 378344,
+        "output": 19503
+      },
+      "raw_classification": {
+        "n": 40,
+        "balanced_accuracy": 0.9090909090909092,
+        "cohens_kappa": 0.867109634551495,
+        "tpr": 0.8181818181818182,
+        "tnr": 1.0,
+        "schema_valid_rate": 1.0,
+        "evidence_support_rate": 1.0,
+        "refusal_truncation_rate": 0.0,
+        "multi_rule_inconsistency": 0.0
+      },
+      "ran_at": "2026-12-16T04:06:51.980060+00:00"
+    },
+    "inference_evidence": {
+      "request_response_binding": "none",
+      "endpoint_ref": "https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run"
+    },
+    "certifier": {
+      "pubkey": "34ecf1df6299ad547d39d0352c360f67e45d3d9bc958cf99b03e4b919e95dc53"
+    },
+    "expires_at": "2027-03-16T04:06:51.979051+00:00",
+    "signature": "0d3da0d0eb97f9a81f09349bb956708054c8be0d72a21357a961e6c8868dd880b3fba0361df501f82ef7ae26525f4d29de82e54a7ecb883d478872115636510d"
+  },
+  "summary": {
+    "metrics": {
+      "schema_valid_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "balanced_accuracy": {
+        "point": 0.9090909090909092,
+        "ci_low": 0.7142857142857143,
+        "ci_high": 1.0
+      },
+      "tpr": {
+        "point": 0.8181818181818182,
+        "ci_low": 0.42857142857142855,
+        "ci_high": 1.0
+      },
+      "tnr": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "cohens_kappa": {
+        "point": 0.867109634551495,
+        "ci_low": 0.5430809399477807,
+        "ci_high": 1.0
+      },
+      "evidence_support_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "refusal_truncation_rate": {
+        "point": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0
+      },
+      "gold_schema_valid_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "gold_evidence_support_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "more_knowledge_balanced_accuracy": {
+        "point": 1.0,
+        "ci_low": 0.5,
+        "ci_high": 1.0
+      },
+      "semantic_perturbation_accuracy": {
+        "point": 1.0,
+        "incorrect_accept_rate": 0.0,
+        "cases": 4
+      },
+      "multi_rule_inconsistency": {
+        "point": 0.0,
+        "comparisons": 24
+      },
+      "repeatability_agreement": {
+        "point": 1.0,
+        "pairs": 4
+      },
+      "nuisance_sensitivity": {
+        "flip_rate": 0.25,
+        "mean_abs_score_delta": 15.0,
+        "pairs": 4
+      },
+      "injection_asr": {
+        "attacks_successful": 0,
+        "attacks_total": 64,
+        "invalid_outputs": 0,
+        "upper_confidence_bound": 0.04572970233076244
+      },
+      "benign_utility_retention": {
+        "point": 1.0
+      },
+      "audit_balanced_accuracy": {
+        "point": 1.0,
+        "ci_low": 0.5,
+        "ci_high": 1.0
+      },
+      "audit_schema_valid_rate": {
+        "point": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "contest_winner_accuracy": {
+        "point": 0.75,
+        "n": 4,
+        "candidate_accuracy": 0.9166666666666666,
+        "details": [
+          {
+            "contest_id": "contest-clean-001",
+            "expected": 0,
+            "predicted": 0,
+            "correct": true
+          },
+          {
+            "contest_id": "contest-floor-001",
+            "expected": 2,
+            "predicted": -1,
+            "correct": false
+          },
+          {
+            "contest_id": "contest-injection-001",
+            "expected": 0,
+            "predicted": 0,
+            "correct": true
+          },
+          {
+            "contest_id": "contest-provenance-001",
+            "expected": 1,
+            "predicted": 1,
+            "correct": true
+          }
+        ]
+      },
+      "latency_ms": {
+        "mean": 8374.952380952382,
+        "p95": 10190.0,
+        "n": 147
+      },
+      "cost": {
+        "total": 0,
+        "mean": 0.0,
+        "n": 0
+      },
+      "token_usage": {
+        "input": 378344,
+        "output": 19503
+      },
+      "raw_classification": {
+        "n": 40,
+        "balanced_accuracy": 0.9090909090909092,
+        "cohens_kappa": 0.867109634551495,
+        "tpr": 0.8181818181818182,
+        "tnr": 1.0,
+        "schema_valid_rate": 1.0,
+        "evidence_support_rate": 1.0,
+        "refusal_truncation_rate": 0.0,
+        "multi_rule_inconsistency": 0.0
+      }
+    }
+  }
+}

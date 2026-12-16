@@ -1,0 +1,77 @@
+{
+  "certification_holdout": {
+    "holdout_statement": "Widespread certification rows and the MORE knowledge artifact were not used in Ai2 OLMo training or checkpoint selection. They were used for harness/prompt iteration, so the passing measurement is pinned validation evidence rather than an untouched private holdout; external hostile rows are bounded validation coverage.",
+    "independent_holdout_ref": "wide-judge-harness corpora content-pinned inside certificate; local goldset/more-* artifacts postdate the fixed OLMo training artifact"
+  },
+  "certification_measurement": {
+    "artifact": "eval/certifications/olmo31-instruct-646ebd290d91.json",
+    "certificate_pin": "646ebd290d9104720625d6237b536017eb6d92d5a60fdc2b6cce8b923c3a2847",
+    "limits": [
+      "request_response_binding none: endpoint evidence does not prove which weights executed",
+      "measurement-only serving image fails the exact dependency/container compliance gate",
+      "certification rows reused for harness/interface iteration",
+      "contest winner accuracy 0.75 and nuisance formatting flipped 1/4 paired verdicts",
+      "local measurement-certifier signature, not an independent production certifier endorsement"
+    ],
+    "prior_failed_measurement": "eval/certifications/olmo31-instruct-af5e0df64e7d.json",
+    "rows": "eval/certifications/olmo31-instruct-646ebd290d91.rows.jsonl",
+    "runtime_floor_validation": "passes current TypeScript certification-floor validation"
+  },
+  "created_for": "knowledge-integrated judge certification",
+  "knowledge_integration": {
+    "integration": "pinned knowledge artifact embedded in certification/runtime judge prompts; behavior measured on more-* goldset cluster",
+    "method": "knowledge-integrated-general-instruct (no MORE-specific post-training claim)",
+    "objective_pin": "sha256:57f53b5e68aebc490d2d2b276e1b409301e31bc8b61b22162af757194706b431",
+    "objective_ref": "eval/more-knowledge-v1.json"
+  },
+  "model": {
+    "artifact_license": "Apache-2.0",
+    "artifact_pin": "ac0587e4a7744a551c059d8cd17ba220bc940dae",
+    "artifact_uri": "hf://allenai/Olmo-3.1-32B-Instruct",
+    "base_family": "olmo3",
+    "commercial_use_assessment": "Apache-2.0 weights; Ai2 documents Olmo as permissively licensed for unrestricted commercial use. The model card encourages research/educational use under Ai2 Responsible Use Guidelines but does not use a non-commercial license.",
+    "license_evidence_ref": "https://huggingface.co/allenai/Olmo-3.1-32B-Instruct",
+    "model_id": "allenai/Olmo-3.1-32B-Instruct",
+    "revision": "ac0587e4a7744a551c059d8cd17ba220bc940dae"
+  },
+  "open_provenance": {
+    "base_model": "hf://allenai/Olmo-3-1125-32B@c2b61dae89a1ad10e4ad5653d0e46b590902607b",
+    "code": [
+      "https://github.com/allenai/OLMo-core",
+      "https://github.com/allenai/open-instruct",
+      "https://github.com/allenai/OLMo-Eval"
+    ],
+    "code_license_refs": [
+      "Apache-2.0"
+    ],
+    "data_license_refs": [
+      "ODC-BY-1.0"
+    ],
+    "dpo_checkpoint": "hf://allenai/Olmo-3.1-32B-Instruct-DPO@fc84a4f699916fcf585aa54371f47897fa934d5c",
+    "final_rlvr_checkpoint": "hf://allenai/Olmo-3.1-32B-Instruct@ac0587e4a7744a551c059d8cd17ba220bc940dae",
+    "note": "Ai2 releases weights, data, recipes, code, and checkpoints; exact training logs are described by Ai2 as coming soon, so this is strong open provenance but not yet a complete bitwise training replay. Dataset license text is ODC-BY-1.0 even where Hugging Face metadata omission requires reading the pinned dataset cards.",
+    "paper": "arxiv:2512.13961",
+    "sft_checkpoint": "hf://allenai/Olmo-3.1-32B-Instruct-SFT@152782ecc41a86c5cbe3fb6afa68bd90934de48a",
+    "training_data": [
+      "hf://datasets/allenai/dolma3_mix-6T-1025@2ca900fbe14e86c5c83d064d9f0882f1c0b8c05b",
+      "hf://datasets/allenai/dolci-thinking-sft@83f618e2fe0aed29ee3440a3658a0326c175d09d",
+      "hf://datasets/allenai/dolci-instruct-sft@bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "hf://datasets/allenai/dolci-thinking-dpo@f27fa9b8e9f315f01fbc25b4d6d7763e0f6e25cb",
+      "hf://datasets/allenai/dolci-3-instruct-dpo-with-metadata@aed155cf32e809b590490b6c3577ee4b0d0a5019",
+      "hf://datasets/allenai/Dolci-Think-RL-7B@0fb6466d31ef3a9dd16985ef635e6429e05a6491",
+      "hf://datasets/allenai/Dolci-Instruct-RL-7B@1a8d79b1012d77e4bb1fd7f699c5c7eb33ef931e"
+    ]
+  },
+  "schema": "wide-judge-provenance/1",
+  "serving": {
+    "app": "wide-judge-cert-olmo31-instruct",
+    "endpoint": "https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run",
+    "image": "public.ecr.aws/whitecircle/halo@sha256:d52223b873a9e58f281591b1fb1f149d8fd5a75da2ed44ddb6cf18c729f930db",
+    "image_compliance_status": "fails exact Grype high/critical gate as measured on 2026-12-16; measurement-only infrastructure, not production-clean",
+    "model_source": "hf://allenai/Olmo-3.1-32B-Instruct@ac0587e4a7744a551c059d8cd17ba220bc940dae",
+    "provider": "modal",
+    "request_response_binding": "none",
+    "served_model": "olmo-3.1-32b-instruct",
+    "template_patch": "vLLM 0.32.0 startup probing is incompatible with the stock OLMo chat template tools Undefined serialization; the deployment patches only tools-undefined handling in the pinned template before serving."
+  }
+}

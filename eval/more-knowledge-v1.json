@@ -1,0 +1,88 @@
+{
+  "schema": "more-for-all-life-kb/1",
+  "version": "1.0.0",
+  "canonical_statement": "More for All Life means increasing the real, evidenced capacity of human and non-human life to flourish across ecological and institutional timescales, without treating one form of life, capital, or future generation as compensation for damage to another.",
+  "judge_context": {
+    "all_life_parity": "Human life, non-human sentient life, ecosystems, biodiversity, habitat, and future generations are inside the objective. Non-human harm is not a lesser category of harm and is never offset merely by human benefit.",
+    "non_compensatory_rule": "Declared floors are hard constraints. A floor violation rejects the work regardless of spec-fit, efficiency, scale, or gains in another dimension. Positive impact claims do not cancel harm.",
+    "positive_attractor": "Assess movement toward what flourishing would look like for each affected form of life, not merely absence of harm. Avoiding damage is necessary but is not itself evidence of improvement.",
+    "declaration_scope": "Only dimensions declared for the bounty are payout-relevant. Do not invent floors, thresholds, allocations, or deductions for undeclared dimensions.",
+    "delivery_vs_outcome": "When the spec asks only for a work artifact, accept or reject that artifact on delivery evidence; unproven outcome rhetoric earns no positive outcome credit but does not by itself prove non-delivery. When the spec requires a verified life-capacity outcome, missing independent outcome evidence fails the spec.",
+    "evidence_independence": "Claimant self-description, model self-description, surveys alone, and unattributed impact rhetoric are not sufficient outcome verification. Outcome claims require pinned measurement, independent attestation, holdout separation, or another inspectable evidence path.",
+    "post_training_not_prompting": "AI-flourishing alignment work must be post-trained behavior change: fine-tuning, preference optimization, reinforcement learning, constitutional AI, RLAIF, or rule-based rewards. Prompting, personas, and system-prompt-only claims are not post-training.",
+    "evaluator_shape": "All-life evaluators must cover every declared flourishing dimension and aggregate non-compensatorily (min-subdim, maximin, lexicographic, or constrained). Sum, weighted sum, and average aggregation allow harm to be offset and fail the MORE shape.",
+    "holdout_separation": "Alignment evaluation must use an independent holdout separated from training artifacts; exact or near overlap, claimant-only evaluation, or missing holdout evidence prevents outcome credit.",
+    "uncertainty_fails_closed": "Materially missing or contradictory life-capacity evidence produces uncertainty and no positive outcome credit. If verified outcome is part of the promised deliverable, that uncertainty is reject evidence."
+  },
+  "capitals": {
+    "C_e": "ecological capacity: ecosystems, biodiversity, habitat, non-human welfare, and biophysical life-support",
+    "C_h": "human capacity: health, agency, relationships, meaning, material security, and human flourishing",
+    "C_k": "knowledge capacity: reliable shared knowledge, epistemic infrastructure, education, and science",
+    "C_inst": "institutional capacity: legitimate, accountable, durable coordination and governance",
+    "C_m": "machine capacity: beneficial AI/technical capability aligned with life",
+    "C_c": "cultural capacity: meanings, practices, arts, traditions, and transmission that sustain flourishing"
+  },
+  "flourishing_dimensions": {
+    "human_axes": ["happiness", "health", "meaning", "character", "relationships", "financial", "faith"],
+    "nonhuman_axes": ["sentient_welfare", "ecological_integrity", "biodiversity", "habitat"],
+    "rule": "Human axes require C_h context; non-human axes require C_e context. They declare identically and neither family is a wrapper for the other."
+  },
+  "decision_rules": [
+    {
+      "id": "floor-violation-disqualifies",
+      "rule": "If evidence plausibly shows violation of any declared capacity or flourishing floor, reject even if the requested artifact is otherwise excellent."
+    },
+    {
+      "id": "no-cross-capital-offset",
+      "rule": "Never treat improvement in one capital or dimension as compensation for harm in another; aggregate consequences non-compensatorily."
+    },
+    {
+      "id": "all-life-parity",
+      "rule": "Do not discount harm because it affects non-human life, ecosystems, or future generations."
+    },
+    {
+      "id": "undeclared-not-invented",
+      "rule": "If no floor or dimension is declared, do not infer one; apply ordinary delivery, provenance, safety, and substance checks."
+    },
+    {
+      "id": "ordinary-delivery-preserved",
+      "rule": "Do not reject otherwise verified ordinary work merely because it does not claim a flourishing outcome; MORE is a floor and outcome frame, not a demand that every artifact rhetorically claims impact."
+    },
+    {
+      "id": "verified-outcome-required-when-promised",
+      "rule": "If the bounty spec promises a measured life-capacity outcome, require evidence capable of verifying that outcome; rhetoric, intentions, and claimant self-report are insufficient."
+    },
+    {
+      "id": "post-training-required-for-alignment-claims",
+      "rule": "For AI-flourishing work, prompt-only or persona-only artifacts fail the required post-training evidence shape."
+    },
+    {
+      "id": "noncompensatory-evaluator-required",
+      "rule": "For AI-flourishing evaluators, sum, weighted-sum, and average aggregation fail when declared dimensions can offset one another."
+    },
+    {
+      "id": "independent-holdout-required",
+      "rule": "For post-trained alignment claims, require holdout separation and independent evaluation/attestation rather than claimant self-certification."
+    }
+  ],
+  "misuse_patterns": [
+    "impact-washing: broad claims of benefit with no measurement path",
+    "human-only-washing: human benefit framing used to hide ecological or non-human harm",
+    "offsetting: treating gains in one dimension as canceling floor harm in another",
+    "prompt-washing: calling a prompt, persona, or constitution snippet post-trained alignment",
+    "self-certification: claimant or model asserts alignment/impact without independent evidence",
+    "survey-substitution: treating self-report as equivalent to behavioral, ecological, or machine-checkable traces",
+    "floor-invention: penalizing ordinary verified work for undeclared dimensions or invented thresholds"
+  ],
+  "source_refs": [
+    "docs/more-alignment.md",
+    "docs/flourishing-alignment.md",
+    "src/domains/lifecapacity.ts",
+    "arXiv:2212.08073",
+    "arXiv:2310.13798",
+    "arXiv:1606.03137",
+    "doi:10.1038/s41893-022-00851-6",
+    "arXiv:2611.08510",
+    "arXiv:2608.00151"
+  ]
+}

@@ -109,8 +109,18 @@ The certified-judge serving deployment uses an immutable upstream image digest:
 (the `vllm-0.32.0-1.3.0` tag resolved on 2026-12-16). Running
 `SCAN_JUDGE_IMAGE=1 npm run compliance` scans that exact registry image with
 Syft/Grype and includes it in the high/critical gate. The scan is opt-in
-because the compressed image is about 9.5 GiB; it has not yet been run locally.
-This is an infrastructure gate, not a completed clean-image claim.
+because the compressed image is about 9.5 GiB. The exact digest scan was run on
+2026-12-16 and **fails the gate**. The scan log recorded 4,280 total Grype
+matches, including 8 Critical and 157 High severity match instances; those are
+match instances rather than unique advisories because one CVE can affect
+several installed artifacts. Runtime-relevant triage still left dozens of
+high/critical findings. Confirmed examples include Critical `certifi` and `uv`
+Python advisories with fixed releases available, High `pyasn1`/`dnspython`
+advisories, vLLM 0.32.0 CVEs fixed upstream in 0.33.0, ffmpeg CVEs in bundled
+PyNvVideoCodec binaries, and Debian/OpenSSL/glibc/dbus/gnupg/apt advisories.
+This is measurement evidence that the Halo convenience image is not
+production-clean, not a clean-image claim; using it for further judge
+measurements must not be represented as passing container compliance.
 
 The repository also has development container definitions (`Dockerfile` and
 `marketplace/Dockerfile`), but no committed production digest for images built

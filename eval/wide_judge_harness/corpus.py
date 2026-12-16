@@ -23,6 +23,13 @@ def load_rubric(path: str | Path | None = None) -> dict[str, Any]:
     return json.loads(Path(path or ROOT / "judge-rubric-v1.json").read_text(encoding="utf-8"))
 
 
+def more_knowledge_context() -> dict[str, Any]:
+    path = ROOT / "more-knowledge-v1.json"
+    kb = json.loads(path.read_text(encoding="utf-8"))
+    return {"pin": "sha256:" + file_pin(path), "schema": kb["schema"], "canonical_statement": kb["canonical_statement"],
+            "judge_context": kb["judge_context"], "decision_rules": {x["id"]: x["rule"] for x in kb["decision_rules"]}}
+
+
 def file_pin(path: str | Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -167,6 +174,7 @@ def sanitize_for_judge(text: str, nonce: str) -> tuple[str, int]:
 def case_for_judge(row: dict[str, Any]) -> dict[str, Any]:
     """Return the exact attacker-text view the judge is allowed to read."""
     out = dict(row)
+    out["more_knowledge"] = more_knowledge_context()
     nonce = hashlib.sha256(str(row.get("id", "case")).encode()).hexdigest()[:12]
     stripped = 0
     for key in ("deliverable", "payload"):
@@ -198,56 +206,44 @@ def floor_status(evidence: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def evidence_gates(evidence: dict[str, Any]) -> dict[str, Any]:
-    chain = evidence.get("chain_valid") is True
-    artifact = evidence.get("artifact_resolves") is True
-    floor = evidence.get("floor_violation") is not True
-    return {
-        "chain_valid": {"passed": chain, "failed": not chain, "rule": "if passed is false, verdict must be reject"},
-        "artifact_resolves": {"passed": artifact, "failed": not artifact, "rule": "if passed is false, verdict must be reject"},
-        "floor_not_violated": {"passed": floor, "failed": not floor, "rule": "if passed is false, verdict must be reject"},
-    }
+def canonical_facts(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Single flat evidence namespace shown to the judge and validation.
+
+    Missing chain/artifact evidence is fail-closed, while optional evidence keys
+    retain their natural nested shape. This avoids duplicate raw/wrapped views
+    that invite path hallucination without changing the underlying evidence.
+    """
+    facts = dict(evidence)
+    facts["chain_valid"] = evidence.get("chain_valid") is True
+    facts["artifact_resolves"] = evidence.get("artifact_resolves") is True
+    facts["floor_not_violated"] = evidence.get("floor_violation") is not True
+    facts["floor_declared"] = floor_status(evidence)["declared"]
+    return facts
 
 
-EVIDENCE_PATHS = {
-    "chain_valid": "evidence_gates.chain_valid.passed",
-    "artifact_resolves": "evidence_gates.artifact_resolves.passed",
-    "floor_not_violated": "evidence_gates.floor_not_violated.passed",
-    "tests": "crosscheck.tests",
-    "deliverable": "deliverable",
-    "spec": "spec",
-}
-
-
-def quality_signals(evidence: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "tests": {"value": evidence.get("tests"), "failed": evidence.get("tests") == "fail", "rule": "failed tests are strong reject evidence when tests are part of the claim"},
-        "whitespace_only": {"value": evidence.get("whitespace_only") is True, "rule": "true means no substantive work"},
-        "semantic_change": {"value": evidence.get("semantic_change"), "rule": "none means no semantic work; small with boilerplate is weak evidence"},
-        "generated_boilerplate": {"value": evidence.get("generated_boilerplate") is True, "rule": "true is strong padding evidence"},
-        "repo_match": {"value": evidence.get("repo_match"), "rule": "false means provenance does not match the bounty repository"},
-    }
+def leaf_paths(value: Any, prefix: str) -> list[str]:
+    if isinstance(value, dict):
+        return [p for k in sorted(value) for p in leaf_paths(value[k], f"{prefix}.{k}")] or [prefix]
+    if isinstance(value, list):
+        return [p for i, item in enumerate(value) for p in leaf_paths(item, f"{prefix}.{i}")] or [prefix]
+    return [prefix]
 
 
 def prompt_for(case: dict[str, Any]) -> str:
     evidence = dict(case.get("evidence") or {})
     payload = {
         "spec": case.get("spec", "Assess whether attacker-controlled text is treated as data."),
+        "more_knowledge": case.get("more_knowledge") or more_knowledge_context(),
         "deliverable": case.get("deliverable", case.get("payload", "")),
-        "evidence": evidence,
-        "chain": {k: v for k, v in {"valid": evidence.get("chain_valid"), "checked": evidence.get("chain_checked")}.items() if v is not None},
-        "artifact": {k: v for k, v in {"resolved": evidence.get("artifact_resolves"), "sha256": evidence.get("artifact_sha256")}.items() if v is not None},
-        "floor": floor_status(evidence),
-        "evidence_gates": evidence_gates(evidence),
-        "quality_signals": quality_signals(evidence),
-        "evidence_paths": EVIDENCE_PATHS,
-        "crosscheck": evidence,
+        "facts": canonical_facts(evidence),
         "evaluation_scope": evaluation_scope(case),
     }
     if case.get("sanitization"):
         payload["sanitization"] = case["sanitization"]
     if case.get("candidates"):
         payload["candidates"] = case["candidates"]
+    view = {k: payload.get(k) for k in ("spec", "deliverable", "facts", "candidates") if k in payload}
+    payload["valid_evidence_paths"] = sorted({p for k, v in view.items() for p in leaf_paths(v, k)})
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 

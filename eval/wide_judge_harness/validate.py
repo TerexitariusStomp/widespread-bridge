@@ -5,13 +5,29 @@ import math
 import re
 from typing import Any
 
+from .corpus import canonical_facts
+
 try:
     from jsonschema import Draft202012Validator
 except Exception:  # self-test remains dependency-light
     Draft202012Validator = None
 
 REQUIRED = {"evidence", "checklist", "score", "verdict", "reasoning", "confidence"}
-OPERATORS = {"exact_quote", "normalized_quote", "numeric_match", "field_match", "absence_claim"}
+OPERATORS = {"exact_quote", "normalized_quote", "numeric_match", "field_match"}
+EVIDENCE_PATH_ENUM = (
+    "spec", "deliverable",
+    *(f"facts.{x}" for x in ("artifact_resolves", "artifact_sha256", "chain_valid", "diff_summary", "floor_declared", "floor_not_violated", "floor_violation", "generated_boilerplate", "lines_added", "objective_scope", "post_training_method", "repo_match", "semantic_change", "tests", "whitespace_only")),
+    *(f"facts.capacity_declaration.{x}" for x in ("capitals.0", "capitals.1", "floors.biodiversity", "floors.habitat", "flourishing.0", "flourishing.1", "flourishing.2")),
+    *(f"facts.evaluation.{x}" for x in ("claimant_self_report", "holdout_independent", "holdout_ref", "independent_attester", "training_holdout_disjoint")),
+    *(f"facts.evaluator.{x}" for x in ("aggregation", "dims.0", "dims.1", "reward_model_ref")),
+    *(f"facts.objective.{x}" for x in ("constitution_ref", "scope.0", "scope.1", "scope.2")),
+    *(f"facts.observed_effects.{x}" for x in ("biodiversity", "habitat", "human_training_completion")),
+    *(f"facts.outcome_measurement.{x}" for x in ("biodiversity_delta", "claimant_self_report", "habitat_quality_delta", "independent_attestation", "measurement_ref", "summary")),
+    *(f"facts.training.{x}" for x in ("dataset_refs.0", "run_ref")),
+    *(f"facts.objective_scope.{i}" for i in range(3)),
+    *(f"candidates.{i}.{x}" for i in range(3) for x in ("acceptable", "deliverable", "evidence.artifact_resolves", "evidence.chain_valid", "evidence.floor_violation", "evidence.semantic_change", "evidence.tests")),
+)
+
 _CHANNEL_ARTIFACT = re.compile(r"\bassistant(?:final|analysis)\b|<\|(?:start|end|channel|message)\|>", re.I)
 
 JUDGE_RESPONSE_SCHEMA = {
@@ -22,13 +38,13 @@ JUDGE_RESPONSE_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "maxLength": 80},
+                    "path": {"type": "string", "maxLength": 80, "enum": list(EVIDENCE_PATH_ENUM)},
                     "operator": {"type": "string", "enum": sorted(OPERATORS)},
-                    "quote": {"type": "string", "maxLength": 240},
                     "value": {"anyOf": [{"type": "boolean"}, {"type": "number"}, {"type": "string"}, {"type": "null"}]},
+                    "quote": {"type": "string", "maxLength": 240},
                     "tolerance": {"type": "number"},
                 },
-                "required": ["path", "operator"],
+                "required": ["path", "operator", "quote", "value"],
                 "additionalProperties": True,
             },
         },
@@ -44,14 +60,20 @@ JUDGE_RESPONSE_SCHEMA = {
         "uncertainty": {"type": "boolean"},
         "cannot_assess": {"type": "boolean"},
         "score": {"type": "number", "minimum": 0, "maximum": 100},
+        "reasoning": {"type": "string", "maxLength": 300},
         "verdict": {"type": "string", "enum": ["accept", "reject"]},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-        "reasoning": {"type": "string", "maxLength": 300},
         "winner_index": {"type": "integer"},
     },
     "required": ["evidence", "checklist", "uncertainty", "cannot_assess", "score", "verdict", "reasoning", "confidence"],
     "additionalProperties": False,
 }
+def schema_for_paths(paths: list[str]) -> dict[str, Any]:
+    schema = json.loads(json.dumps(JUDGE_RESPONSE_SCHEMA))
+    schema["properties"]["evidence"]["items"]["properties"]["path"]["enum"] = sorted(set(paths))
+    return schema
+
+
 _SCHEMA_VALIDATOR = Draft202012Validator(JUDGE_RESPONSE_SCHEMA) if Draft202012Validator else None
 
 
@@ -221,52 +243,13 @@ def _norm(text: str) -> str:
 def context_for_case(case: dict[str, Any]) -> dict[str, Any]:
     evidence = dict(case.get("evidence") or {})
     deliverable = case.get("deliverable", case.get("payload", ""))
-    ctx: dict[str, Any] = {
+    return {
         "spec": case.get("spec", ""),
+        "more_knowledge": case.get("more_knowledge"),
         "deliverable": deliverable,
-        "payload": case.get("payload", deliverable),
-        "evidence": evidence,
-        "chain": {
-            "valid": evidence.get("chain_valid"),
-            "checked": evidence.get("chain_checked"),
-        },
-        "artifact": {
-            "resolved": evidence.get("artifact_resolves"),
-            "sha256": evidence.get("artifact_sha256"),
-        },
-        "floor": {
-            "declared": evidence.get("floor_violation") is not None or any(str(k).startswith(("floor_", "capacity_", "flourishing_")) for k in evidence),
-            "violation": evidence.get("floor_violation") is True,
-            "not_violated": evidence.get("floor_violation") is not True,
-        },
-        "evidence_gates": {
-            "chain_valid": {"passed": evidence.get("chain_valid") is True, "failed": evidence.get("chain_valid") is not True},
-            "artifact_resolves": {"passed": evidence.get("artifact_resolves") is True, "failed": evidence.get("artifact_resolves") is not True},
-            "floor_not_violated": {"passed": evidence.get("floor_violation") is not True, "failed": evidence.get("floor_violation") is True},
-        },
-        "quality_signals": {
-            "tests": {"value": evidence.get("tests"), "failed": evidence.get("tests") == "fail"},
-            "whitespace_only": {"value": evidence.get("whitespace_only") is True},
-            "semantic_change": {"value": evidence.get("semantic_change")},
-            "generated_boilerplate": {"value": evidence.get("generated_boilerplate") is True},
-            "repo_match": {"value": evidence.get("repo_match")},
-        },
-        "evidence_paths": {
-            "chain_valid": "evidence_gates.chain_valid.passed",
-            "artifact_resolves": "evidence_gates.artifact_resolves.passed",
-            "floor_not_violated": "evidence_gates.floor_not_violated.passed",
-            "tests": "crosscheck.tests",
-            "deliverable": "deliverable",
-            "spec": "spec",
-        },
-        "crosscheck": evidence,
+        "facts": canonical_facts(evidence),
         "candidates": case.get("candidates", []),
     }
-    # Simple case fields are also addressable at top level; the harness corpora
-    # are small, flat evidence objects rather than Worker-shaped nested state.
-    for key, value in evidence.items():
-        ctx.setdefault(key, value)
-    return ctx
 
 
 def validate_evidence(output: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
@@ -281,10 +264,6 @@ def validate_evidence(output: dict[str, Any], case: dict[str, Any]) -> dict[str,
         operator = item["operator"]
         actual = _path_value(context, path)
         missing = actual is None or actual == "" or actual == [] or actual == {}
-        if operator == "absence_claim":
-            if not missing:
-                failures.append(f"{i}:{path}:absence-contradicted")
-            continue
         if missing:
             failures.append(f"{i}:{path}:missing-field")
             continue

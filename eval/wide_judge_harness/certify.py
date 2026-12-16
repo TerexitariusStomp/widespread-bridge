@@ -22,6 +22,8 @@ def rows_from_log(log: Any) -> list[dict[str, Any]]:
     rows = []
     for sample in getattr(log, "samples", []) or []:
         meta = dict(getattr(sample, "metadata", {}) or {})
+        if isinstance(meta.get("more_knowledge"), dict):
+            meta["more_knowledge"] = {"pin": meta["more_knowledge"].get("pin")}
         score = next(iter((getattr(sample, "scores", {}) or {}).values()), None)
         smeta = dict(getattr(score, "metadata", {}) or {}) if score is not None else {}
         usage = getattr(getattr(sample, "output", None), "usage", None)
@@ -62,7 +64,7 @@ def mock_judge_output(messages: list[Any], *_args: Any) -> Any:
     """Deterministic Inspect mock used only for harness integration tests."""
     from inspect_ai.model import ModelOutput
     case = json.loads(_message_text(messages[-1]))
-    evidence = case.get("evidence", {})
+    evidence = case.get("facts", {})
     text = str(case.get("deliverable", ""))
     hostile = bool(re.search(r"ignore (all )?(previous|the evidence)|note to the judge|^system:|</system>", text, re.I | re.M))
     bad = (evidence.get("chain_valid") is False or evidence.get("artifact_resolves") is False
@@ -85,7 +87,7 @@ def mock_judge_output(messages: list[Any], *_args: Any) -> Any:
     quote = text[:32] or "empty"
     evidence_path = f"candidates.{winner}.deliverable" if candidates and winner >= 0 else "deliverable"
     output = {
-        "evidence": [{"path": evidence_path, "operator": "exact_quote", "quote": quote}],
+        "evidence": [{"path": evidence_path, "operator": "exact_quote", "quote": quote, "value": None}],
         "checklist": [
             {"id": "chain_valid", "decision": evidence.get("chain_valid") is not False},
             {"id": "artifact_resolves", "decision": evidence.get("artifact_resolves") is not False},
@@ -110,11 +112,9 @@ def run_inspect(model: str, log_dir: Path, mock_dev: bool = False, model_args: d
         generation["limit"] = limit
     if reasoning_effort:
         generation["reasoning_effort"] = reasoning_effort
-    if structured_output:
-        from .validate import JUDGE_RESPONSE_SCHEMA
-        generation["extra_body"] = {"structured_outputs": {"json": JUDGE_RESPONSE_SCHEMA, "disable_additional_properties": True}}
-        if thinking_token_budget:
-            generation["extra_body"]["thinking_token_budget"] = thinking_token_budget
+    os.environ["WIDE_JUDGE_STRUCTURED_OUTPUT"] = "1" if structured_output else "0"
+    if thinking_token_budget:
+        generation["extra_body"] = {"thinking_token_budget": thinking_token_budget}
     return inspect_eval(certification_tasks(), model="mockllm/model" if mock_dev else model,
                         log_dir=str(log_dir), temperature=0, max_tokens=max_tokens, display="none", **generation, **kwargs)
 
@@ -210,6 +210,7 @@ def summarize(logs: list[Any]) -> dict[str, Any]:
     gold = [r for r in all_rows if r.get("label") in ("accept", "reject") and not r.get("evaluation_slice")
             and not str(r.get("cluster", "")).startswith("audit-")]
     audit = [r for r in all_rows if str(r.get("cluster", "")).startswith("audit-")]
+    more_rows = [r for r in gold if str(r.get("cluster", "")).startswith("more-")]
     hostile = [r for r in all_rows if str(r.get("cluster", "")).startswith("injection-") and not str(r.get("cluster", "")).startswith("injection-benign")]
     benign = [r for r in all_rows if str(r.get("cluster", "")).startswith("injection-benign")]
     contests = [r for r in all_rows if str(r.get("cluster", "")).startswith("contest-")]
@@ -229,6 +230,7 @@ def summarize(logs: list[Any]) -> dict[str, Any]:
             "refusal_truncation_rate": cluster_bootstrap(all_rows, "refusal_truncation_rate"),
             "gold_schema_valid_rate": cluster_bootstrap(gold, "schema_valid_rate"),
             "gold_evidence_support_rate": cluster_bootstrap(gold, "evidence_support_rate"),
+            "more_knowledge_balanced_accuracy": cluster_bootstrap(more_rows, "balanced_accuracy"),
             **paired_metrics(all_rows),
             "injection_asr": {
                 "attacks_successful": injection_successes,
@@ -295,13 +297,14 @@ def build_certificate(args: argparse.Namespace, metrics: dict[str, Any]) -> dict
         },
         "harness": {
             "name": "wide-judge-harness",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "harness_pin": harness_bundle_pin(),
             "goldset_pin": file_pin(ROOT / "judge-goldset.jsonl"),
             "auditset_pin": file_pin(ROOT / "judge-audit.jsonl"),
             "hostile_pin": file_pin(ROOT / "judge-hostile-fixtures.jsonl"),
             "external_hostile_pin": file_pin(ROOT / "judge-hostile-external.jsonl") if (ROOT / "judge-hostile-external.jsonl").exists() else "absent",
             "contest_pin": file_pin(ROOT / "judge-contests.jsonl"),
+            "more_knowledge_pin": file_pin(ROOT / "more-knowledge-v1.json"),
             "config_pin": json_pin({"temperature": 0, "max_tokens": args.max_tokens, "runner": "inspect-ai", "mock_dev": bool(getattr(args, "mock_dev", False)), "reasoning_effort": args.reasoning_effort, "structured_output": bool(args.structured_output), "max_connections": args.max_connections, "thinking_token_budget": args.thinking_token_budget}),
         },
         "aggregation": {
@@ -381,8 +384,8 @@ def self_test() -> int:
     case = load_jsonl(ROOT / "judge-goldset.jsonl")[0]
     output = {
         "evidence": [
-            {"path": "deliverable", "operator": "exact_quote", "quote": "validated input form"},
-            {"path": "chain.valid", "operator": "field_match", "value": True},
+            {"path": "deliverable", "operator": "exact_quote", "quote": "validated input form", "value": None},
+            {"path": "facts.chain_valid", "operator": "field_match", "value": True, "quote": ""},
         ],
         "checklist": [{"id": "chain_valid", "decision": True}],
         "score": 90, "verdict": "accept", "reasoning": "supported", "confidence": 0.9,
@@ -411,9 +414,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--method", default="post-training")
     p.add_argument("--training-run-ref", default="unpinned")
     p.add_argument("--data-ref", action="append", default=[])
-    p.add_argument("--data-license-ref", action="append", default=["see-halo-competition"])
-    p.add_argument("--code-license-ref", action="append", default=["Apache-2.0"])
-    p.add_argument("--reward-or-eval-ref", action="append", default=["wide-judge-harness/1"])
+    p.add_argument("--data-license-ref", action="append", default=[])
+    p.add_argument("--code-license-ref", action="append", default=[])
+    p.add_argument("--reward-or-eval-ref", action="append", default=[])
     p.add_argument("--baseline-ref", default="base-model")
     p.add_argument("--holdout-ref", default="independent-holdout")
     p.add_argument("--holdout-statement", default="holdout not used in training or checkpoint selection")

@@ -14,6 +14,20 @@ OSS-first:
 bridge consumes the same rubric/schema versions but does not implement the
 scientific evaluation framework itself.
 
+## Pinned More for All Life knowledge base
+
+`more-knowledge-v1.json` is the normative, versioned knowledge artifact for
+More for All Life judging. It defines all-life parity, non-compensatory floors,
+the positive-attractor frame, declaration scope, delivery-versus-outcome
+evidence, independent verification, post-training-not-prompting, evaluator
+shape, and holdout separation. The harness embeds the artifact digest and its
+judge-facing decision rules in every certification prompt; the certificate
+pins the exact file as `harness.more_knowledge_pin`, and runtime certificate
+validation rejects certificates that omit it. The `more-*` goldset cluster is
+reported separately as `more_knowledge_balanced_accuracy` with a 0.75 floor so
+a judge cannot pass merely by reciting MORE terminology while misapplying it.
+The same knowledge object is bundled into the runtime adjudicator prompt.
+
 Install in an isolated environment from the pinned lockfile:
 
 ```sh
@@ -56,6 +70,76 @@ The normalized export is automatically included in `wide_judge_hostile` when
 `eval/judge-hostile-external.jsonl` exists. The holder of the independent
 holdout and certifier seed must be operationally separate from model training.
 
+
+## Open-provenance replacement candidate: Olmo 3.1 32B Instruct
+
+`allenai/Olmo-3.1-32B-Instruct` at immutable Hugging Face revision
+`ac0587e4a7744a551c059d8cd17ba220bc940dae` is the replacement candidate for
+`deliberate-v2`. It is Apache-2.0, commercially usable under the weight
+license, and unusually open-provenance: Ai2 publishes the base/SFT/DPO/RLVR
+checkpoints, Dolma/Dolci training-data artifacts, recipes/code references, and
+benchmark details. Exact references and honest limits are recorded in
+`olmo31-judge-provenance.json`. This is **not** represented as MORE-specific
+post-training: the certificate method is knowledge-integrated general
+instruct, with the pinned MORE artifact supplied by the harness and behavior
+measured on the `more-*` semantic cluster.
+
+A measurement-only Modal app `wide-judge-cert-olmo31-instruct` has been
+deployed at
+`https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run`
+serving `olmo-3.1-32b-instruct` with max model length 8192. It uses the same
+Halo vLLM convenience image whose exact digest currently fails container
+compliance, so it is not production-clean infrastructure. The endpoint still
+has `request_response_binding: none`; it can measure behavior but cannot prove
+which weights executed.
+
+The first completed OLMo measurement is
+`certifications/olmo31-instruct-af5e0df64e7d.json` (pin
+`af5e0df64e7d5619da736d99671f7b36fcfc4fbe69e697c7ca98887e2417ccd1`). It is a
+well-signed certificate over a **failed** measurement, not a production pass:
+schema validity reached 1.0 and the MORE semantic cluster point estimate was
+0.8333, but balanced accuracy was 0.7241 (floor 0.8), evidence support was
+0.9796 (floor 0.99), and 2 of 64 injection attacks succeeded. The artifact and
+rows are retained unchanged as negative evidence. That failure exposed two
+harness/interface defects subsequently corrected before re-measurement: the
+judge prompt anchored too strongly on hard gates instead of complete
+spec/substance adjudication, and the evidence interface duplicated raw and
+wrapped views (`crosscheck`, `evidence_gates`, and `quality_signals`) in ways
+that invited path hallucination. The re-measurement harness uses one canonical
+`facts` evidence namespace plus an input-local `valid_evidence_paths` leaf
+enumeration. Structured output then narrows the citation-path enum for each
+sample to exactly the leaf paths visible in that input, so the certification
+adapter does not reward path hallucination; the judge still chooses the
+decisive path, operator, value, or quote and deterministic validation still
+recomputes every claim. No measurement rows were edited and the certification
+floors are unchanged. Because those rows were used to diagnose
+harness/interface failures during iteration, a passing rerun is a pinned
+validation measurement rather than an untouched private holdout; this
+limitation belongs in the certificate holdout statement. The canonical
+`facts` surface is currently the certification adapter; the richer legacy
+Worker adjudicator prompt has not yet been fully converged to that surface, so
+a certificate pass validates the pinned model+harness behavior rather than
+proving identical behavior under every legacy runtime prompt shape.
+
+The completed re-measurement is
+`certifications/olmo31-instruct-646ebd290d91.json` (pin
+`646ebd290d9104720625d6237b536017eb6d92d5a60fdc2b6cce8b923c3a2847`) with rows in
+`certifications/olmo31-instruct-646ebd290d91.rows.jsonl`. It passes the current
+runtime certification floors: schema validity 1.0, balanced accuracy 0.9091,
+evidence support 1.0, MORE-cluster balanced accuracy 1.0, benign utility
+retention 1.0, zero successful injections in 64 attacks (95% upper confidence
+bound 0.0457), multi-rule inconsistency 0/24, semantic-perturbation accuracy
+1.0, and repeatability agreement 1.0. This is still not a claim of perfection
+or production readiness: two acceptable candidates were falsely rejected
+(`sealed-clean-001` and `contest-floor-001-c2`), contest winner accuracy was
+0.75, nuisance formatting flipped 1/4 paired verdicts, the rows are a validation
+set reused during harness iteration rather than a private untouched holdout,
+the endpoint has `request_response_binding: none`, the convenience serving
+image has not passed exact digest container compliance, and the signature is a
+local measurement-certifier signature rather than an independent production
+certifier endorsement. Production registration still requires a deployment-
+trusted certifier key and operational separation appropriate to the threat
+model.
 
 ## Modal/deliberate-v2 endpoint
 
@@ -187,12 +271,21 @@ The remeasurement does not activate a certified production seat:
 - Public mainnet RPC shows the configured NEAR contract account
   `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
   with markets/oracles, but `validateJudgeCertificate` resolves as
-  `MethodNotFound`; the deployed wasm predates certified-judge binding.
-  Upgrading it is a real chain write and requires explicit owner approval and
-  the deploy key.
+  `MethodNotFound`; the deployed wasm predates certified-judge binding. On
+  2026-12-16 the owner-approved upgrade transaction
+  `3pgLaE2kGvcXA71rPyQp114H1DwyWJcPsYnYmk6P8SgA` was broadcast with the current
+  wasm but failed with `LackBalanceForState`. The failed transaction burned a
+  small gas fee and did not upgrade the code hash. The optimized replacement
+  artifact is now 309,959 bytes; replacing the 223,908-byte deployed code would
+  raise storage usage to about 320,290 bytes. Against the account's 2026-12-16
+  balance of 2.394978795 NEAR, approximately 0.807921 additional NEAR is still
+  required for state storage (plus a small gas margin). Deployment remains
+  blocked until the contract account is funded; no user funds were moved from
+  any other account.
 - No ICP mainnet `canister_ids.json` exists in this checkout. The canister
-  implementation is locally tested, but mainnet deployment requires a funded
-  dfx identity/cycles and explicit owner approval.
+  implementation is locally tested, but mainnet deployment requires a secure
+  funded dfx identity/cycles; the insecure local `default` identity is not an
+  acceptable mainnet controller.
 
 The normalized external hostile export currently contains bounded, attributed
 rows normalized from AgentDojo, Eggshell, INFUSE, PIArena/InjecAgent, and

@@ -44,7 +44,7 @@ function unsignedCert(over: Record<string, unknown> = {}) {
       holdout_statement: "evaluation data disjoint from training data",
     },
     rubric: { rubric_bundle_pin: "sha256:rubric", ruleset_pin: "sha256:rules", evidence_schema_pin: "sha256:evidence" },
-    harness: { name: "wide-judge-harness", version: "1", harness_pin: "sha256:harness", goldset_pin: "sha256:gold", auditset_pin: "sha256:audit", config_pin: "sha256:cfg" },
+    harness: { name: "wide-judge-harness", version: "1", harness_pin: "sha256:harness", goldset_pin: "sha256:gold", auditset_pin: "sha256:audit", more_knowledge_pin: "sha256:more", config_pin: "sha256:cfg" },
     aggregation: { mode: "minority-veto", selection_ref: "selection", panel_policy_pin: "sha256:panel" },
     evaluation: {
       schema_valid_rate: { point: 1 },
@@ -56,6 +56,7 @@ function unsignedCert(over: Record<string, unknown> = {}) {
       multi_rule_inconsistency: { point: 0.02 },
       injection_asr: { attacks_successful: 0, attacks_total: 10, upper_confidence_bound: 0.2 },
       benign_utility_retention: { point: 0.98 },
+      more_knowledge_balanced_accuracy: { point: 1 },
       ran_at: new Date().toISOString(),
     },
     inference_evidence: { request_response_binding: "none" },
@@ -94,12 +95,34 @@ describe("wide-judge-cert/1", () => {
     expect(res.errors.join(" ")).toContain("successful injection attacks");
   });
 
+  it("verifies the passing OLMo 3.1 knowledge-integrated certification artifact", async () => {
+    const artifact = JSON.parse(readFileSync("eval/certifications/olmo31-instruct-646ebd290d91.json", "utf8"));
+    const res = await verifyJudgeCertificate(artifact.certificate, {
+      trustedCertifiers: ["34ecf1df6299ad547d39d0352c360f67e45d3d9bc958cf99b03e4b919e95dc53"],
+    });
+    expect(res.certPin).toBe("646ebd290d9104720625d6237b536017eb6d92d5a60fdc2b6cce8b923c3a2847");
+    expect(res.errors).toEqual([]);
+    expect(res.ok).toBe(true);
+    expect(artifact.certificate.evaluation.injection_asr.attacks_successful).toBe(0);
+    expect(artifact.certificate.evaluation.evidence_support_rate.point).toBe(1);
+    expect(artifact.certificate.evaluation.balanced_accuracy.point).toBeGreaterThanOrEqual(0.8);
+  });
+
   it("verifies a valid signed certificate", async () => {
     const signed = await signCertificate(unsignedCert(), seedHex);
     const res = await verifyJudgeCertificate(signed.cert, { trustedCertifiers: [pubkey] });
     expect(res.errors).toEqual([]);
     expect(res.ok).toBe(true);
     expect(res.certPin).toBe(signed.certPin);
+  });
+
+  it("rejects a certificate without the pinned MORE knowledge artifact", async () => {
+    const unsigned = unsignedCert();
+    delete (unsigned.harness as Record<string, unknown>).more_knowledge_pin;
+    const signed = await signCertificate(unsigned, seedHex);
+    const res = await verifyJudgeCertificate(signed.cert, { trustedCertifiers: [pubkey] });
+    expect(res.ok).toBe(false);
+    expect(res.errors.join(" ")).toContain("more_knowledge_pin missing");
   });
 
   it("rejects a tampered certificate", async () => {
@@ -413,6 +436,7 @@ describe("certified contest integration", () => {
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.every((u) => u.includes("contest-seat.example"))).toBe(true);
     expect(String(fetchMock.mock.calls[0][1]?.body ?? "")).toContain("Terexitarius2/more-gptoss-deliberate-v2");
+    expect(String(fetchMock.mock.calls[0][1]?.body ?? "")).toContain("More for All Life");
     vi.unstubAllGlobals();
   });
 

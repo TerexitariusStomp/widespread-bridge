@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const evidenceItem = z.looseObject({
   path: z.string().min(1),
-  operator: z.enum(["exact_quote", "normalized_quote", "numeric_match", "field_match", "absence_claim"]),
+  operator: z.enum(["exact_quote", "normalized_quote", "numeric_match", "field_match"]),
   quote: z.string().optional(),
   value: z.unknown().optional(),
   tolerance: z.number().nonnegative().optional(),
@@ -53,10 +53,6 @@ const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 function validateOne(item: z.infer<typeof evidenceItem>, context: unknown): string | null {
   const actual = pathValue(context, item.path);
-  if (item.operator === "absence_claim") {
-    const absent = actual == null || actual === "" || (Array.isArray(actual) && actual.length === 0);
-    return absent ? null : `${item.path}: absence claim contradicted`;
-  }
   if (actual == null) return `${item.path}: missing evidence field`;
   if (item.operator === "exact_quote") {
     return item.quote && flattenText(actual).includes(item.quote)
