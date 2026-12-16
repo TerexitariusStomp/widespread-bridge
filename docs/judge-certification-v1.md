@@ -40,7 +40,7 @@ pins.
   "model": {
     "model_id": "Terexitarius2/more-gptoss-deliberate-v2",
     "artifact_kind": "hf-revision",
-    "artifact_uri": "https://huggingface.co/Terexitarius2/more-gptoss-deliberate-v2",
+    "artifact_uri": "hf://Terexitarius2/more-gptoss-deliberate-v2",
     "artifact_pin": "sha256 or immutable revision pin",
     "revision": "b940f14f3a9e0ceba25f8e8eaa75e01767dc32ad",
     "base_family": "gpt-oss",
@@ -112,6 +112,75 @@ pins.
 }
 ```
 
+
+## TEE artifact and serving binding
+
+`inference_evidence.request_response_binding` has three distinct meanings:
+
+- `none`: the measurement artifact is transparent about its endpoint, but there
+  is no cryptographic evidence that the pinned weights executed. This is useful
+  measurement evidence and is not production remote-weight proof.
+- `provider-signature`: the provider signs exact inference traffic, but the
+  certificate does not claim a hardware-attested model deployment.
+- `verified-tee`: production seats must verify both the exact signed response
+  and the hardware-attested deployment before secrets or escrow evidence reach
+  the model.
+
+For NEAR AI Cloud, a `provider_tee` signature alone is not treated as proof of
+the certified weight artifact. When a certificate claims `verified-tee`, the
+bridge installs a deployment policy in `@nearai/inference-sdk`. Before the
+first prompt — and whenever the SDK refreshes attestation — the SDK verifies
+the gateway/model TEE evidence, then the policy inspects the attested
+compose-manager action log. The policy considers latest active `compose_up`
+references that have not been superseded by a later `compose_down`, fetches each
+referenced compose file by immutable commit plus SHA-256 from
+`nearai/cvm-compose-files`, and requires all of the following in every active
+hash-matched file that serves the certified public model id:
+
+1. a Hugging Face download of `model.artifact_uri` at the exact
+   `model.artifact_pin` revision;
+2. a serving command using the Hugging Face cache snapshot path for that same
+   repository and revision; and
+3. an exact adjacent `--served-model-name` match for the certificate's public
+   `model.model_id`.
+
+Each such compose file must also pin every literal container `image:` by
+SHA-256 digest; mutable tags and unresolved image variables fail closed. After
+the artifact-binding checks, the policy uses the SDK's
+`verifyComposeManagerDeploymentImageProvenance` helper to authenticate the
+GitHub Sigstore/SLSA build provenance of the NEAR-authored
+`nearaidev/vllm-proxy-rs` inference proxy and `nearaidev/compose-manager`
+images. The third-party model-runtime image (for example vLLM or SGLang) is
+identified by the immutable attested compose reference and digest, but this
+policy does not claim that the runtime image itself has been reproduced or
+source-audited to the same standard. That residual measured-code assumption is
+explicit rather than hidden.
+
+Any missing, stale, mismatched, unpinned, unparseable, or unprovenanced
+evidence fails closed before the request is sent; certified seats do not fall
+back to another model. The pinned artifact repository may differ from the
+public served alias — for example a public `z-ai/glm-5.3-flash` endpoint can
+serve a separately pinned quantized `hf://graphistry/GLM-5.3-Flash-W4AFP8`
+artifact — and the certificate must name the actual weight artifact, not merely
+the alias.
+
+`scripts/near-tee-evidence.mjs` produces the corresponding
+`wide-near-tee-evidence/1` audit artifact. It performs the same SDK,
+compose-manager, digest-pinning, and NEAR image-provenance verification without
+needing an inference API key. Exact signed request/response verification remains
+part of the Worker inference path; this artifact is the deployment evidence.
+The Python certification harness requires this evidence
+file before it may emit `verified-tee`, records its SHA-256 in
+`tee_attestation_pin`, and records the weight-binding evidence reference in
+`model_weight_evidence_ref`.
+
+This is strong cryptographic deployment evidence under the TEE,
+compose-manager, measured-image, image-build-provenance, and Hugging Face
+revision assumptions. It does not replace the behavioral measurement, does not
+prove correctness of the third-party runtime image merely because its digest is
+measured, does not prove absolute immunity to a malicious cloud or hardware
+compromise, and does not make a stale certificate valid after its expiration or
+revocation.
 
 ## More for All Life knowledge integration
 

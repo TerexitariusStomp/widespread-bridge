@@ -255,19 +255,131 @@ placeholder and several reference lists contain duplicates. Because the artifact
 already fails behavioral floors, it is retained as measurement evidence only;
 a future passing certificate must correct those references before signing.
 
+### NEAR AI verified-TEE binding path, 2026-12-16
+
+The bridge now has a production enforcement path for remote-weight evidence.
+When a registered certificate claims `verified-tee`, the Worker creates a
+certificate-specific `@nearai/inference-sdk` client with a deployment policy.
+The SDK verifies NEAR AI gateway/model attestation before inference; the local
+policy additionally requires every active attested compose-manager deployment
+that serves the certified model id to reference a hash-matched compose file
+that:
+
+1. downloads the certificate's exact Hugging Face artifact revision;
+2. serves that exact local snapshot under the certificate's public model id;
+3. digest-pins every literal container image reference; and
+4. passes SDK-authenticated GitHub Sigstore/SLSA build-provenance checks for
+   the NEAR-authored `nearaidev/vllm-proxy-rs` inference proxy and
+   `nearaidev/compose-manager` images.
+
+Failure happens before the prompt is sent and certified seats do not fall back
+to another model. The third-party model-runtime image is measured by immutable
+compose reference and digest, but is not claimed to be reproduced or
+source-audited to the same standard as the NEAR-authored images.
+`src/judge/near-tee-policy.ts` is the canonical enforcement logic;
+`test/judge-tee.test.ts` covers exact revision, served-model, image pinning,
+image-provenance failure, compose hash, ambiguous same-model deployments, and
+superseded-deployment behavior.
+
+`npm run tee:evidence` wraps the same verifier in a
+`wide-near-tee-evidence/1` audit artifact. Public attestation verification does
+not require an inference key. On 2026-12-16 the strict policy live-passed all
+three attested instances of `deepseek-ai/DeepSeek-V4.1-Flash-1017` for artifact
+revision `1bae0e1088993b9b82de08f59de5be5a34e42170`; the probe-time artifact is
+`eval/certifications/deepseek-v41-flash-1017-tee-evidence.json` and was
+generated with:
+
+```sh
+npm run tee:evidence -- \
+  --model deepseek-ai/DeepSeek-V4.1-Flash-1017 \
+  --artifact-pin 1bae0e1088993b9b82de08f59de5be5a34e42170 \
+  --out eval/certifications/deepseek-v41-flash-1017-tee-evidence.json
+```
+
+The same probes showed why the check must fail closed. `Qwen/Qwen3.8-27B` had
+one attested instance whose active compose file did not pin the corresponding
+Qwen snapshot path. An earlier artifact-only GLM Flash probe passed, but after
+image-provenance hardening `z-ai/glm-5.3-flash` no longer passes the production
+policy because at least one active instance is controlled through the packed
+`prod/pack-small-models.yaml` deployment whose alias density exceeds the SDK's
+compose parser safety limit. That is a conservative deployment/tooling failure,
+not evidence of compromise; it still means no `verified-tee` certificate should
+be issued for GLM Flash until every attested instance passes the strict policy.
+These are deployment facts at probe time, not certificates or behavioral
+endorsements.
+
+DeepSeek's artifact is MIT-licensed, but neither DeepSeek nor GLM Flash has
+OLMo-grade open training/post-training provenance: public sources document the
+artifact, architecture, license, and family-level recipe, while exact training
+corpora and end-to-end post-training reconstruction remain undisclosed. They
+are technically useful verified-TEE serving targets, not automatically
+preferable certified judges. The OLMo 3.1 artifact remains the stronger
+open-provenance candidate; using it in this path requires NEAR AI to enable
+that unlisted artifact or an equivalent verified self-hosted TEE deployment.
+
+Once a credentialed operator has chosen a model and completed honest provenance
+review, the measurement path for the currently strict-passing DeepSeek
+deployment is:
+
+```sh
+# Public attestation/deployment evidence; no inference key is used here.
+npm run tee:evidence -- \
+  --model deepseek-ai/DeepSeek-V4.1-Flash-1017 \
+  --artifact-pin 1bae0e1088993b9b82de08f59de5be5a34e42170 \
+  --out eval/certifications/deepseek-v41-flash-1017-tee-evidence.json
+
+# Inference measurement; keys remain outside the repo. Inspect's generic
+# openai-api provider reads NEAR_API_KEY and NEAR_BASE_URL.
+export NEAR_API_KEY="$NEAR_AI_API_KEY"
+export NEAR_BASE_URL="https://cloud-api.near.ai/v1"
+python -m eval.wide_judge_harness.certify \
+  --inspect-model openai-api/near/deepseek-ai/DeepSeek-V4.1-Flash-1017 \
+  --model-id deepseek-ai/DeepSeek-V4.1-Flash-1017 \
+  --artifact-uri hf://deepseek-ai/DeepSeek-V4.1-Flash-1017 \
+  --artifact-pin 1bae0e1088993b9b82de08f59de5be5a34e42170 \
+  --revision 1bae0e1088993b9b82de08f59de5be5a34e42170 \
+  --base-family deepseek-v4.1-flash \
+  --artifact-license MIT \
+  --license-evidence-ref https://huggingface.co/api/models/deepseek-ai/DeepSeek-V4.1-Flash-1017/revision/1bae0e1088993b9b82de08f59de5be5a34e42170 \
+  --objective-ref <honest-pinned-objective-or-model-card-ref> \
+  --objective-pin <pinned-objective-hash> \
+  --training-run-ref <honest-training-run-or-release-ref> \
+  --data-ref <honest-training-data-ref> \
+  --data-license-ref <honest-data-license-ref> \
+  --code-license-ref <honest-code-license-ref> \
+  --reward-or-eval-ref <honest-eval-ref> \
+  --baseline-ref <honest-baseline-ref> \
+  --holdout-ref <independent-holdout-ref> \
+  --seat-pubkey <64-hex-seat-pubkey> \
+  --certifier-pubkey <64-hex-certifier-pubkey> \
+  --certifier-seed-hex <64-hex-local-test-seed> \
+  --inference-binding verified-tee \
+  --tee-evidence-file eval/certifications/deepseek-v41-flash-1017-tee-evidence.json \
+  --tee-evidence-ref eval/certifications/deepseek-v41-flash-1017-tee-evidence.json \
+  --rows-out deepseek-v41-flash-rows.jsonl \
+  --out deepseek-v41-flash-certificate.json
+```
+
+Do not sign or register the result unless the measurement genuinely passes,
+the provenance references are real, and the certifier key is trusted by the
+deployment. A failed measurement remains negative evidence; do not edit rows
+or weaken floors.
+
 ### Production-binding status, 2026-12-16
 
 The remeasurement does not activate a certified production seat:
 
 - The Modal endpoint has `request_response_binding: none`. Modal documents
   sandboxing/zero-retention controls, not Intel TDX/NVIDIA confidential-GPU
-  attestation or signed exact request/response bytes. NEAR AI Cloud documents
-  `provider_tee` response signatures, hardware attestation, and custom or
-  unlisted model hosting for enabled organizations, but this repository has no
-  NEAR AI API key in the local environment and no evidence that the pinned
-  custom artifact has been enabled there. A future `verified-tee` certificate
-  must verify preflight model evidence, pin the exact request/response bytes,
-  and match the response signer; endpoint URLs and logs remain insufficient.
+  attestation or signed exact request/response bytes. The NEAR AI verified-TEE
+  enforcement and evidence tooling described above now exists and has been
+  live-validated under the strict image-provenance policy for the catalogued
+  DeepSeek deployment, but this repository still has no NEAR AI API key in the
+  local environment and no evidence that the preferred pinned OLMo artifact
+  has been enabled there. A
+  production certificate still needs a fresh credentialed behavioral run, a
+  trusted certifier signature, and registration only after the passing seat's
+  exact artifact binding verifies; endpoint URLs and logs remain insufficient.
 - Public mainnet RPC shows the configured NEAR contract account
   `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
   with markets/oracles, but `validateJudgeCertificate` resolves as
@@ -276,12 +388,14 @@ The remeasurement does not activate a certified production seat:
   `3pgLaE2kGvcXA71rPyQp114H1DwyWJcPsYnYmk6P8SgA` was broadcast with the current
   wasm but failed with `LackBalanceForState`. The failed transaction burned a
   small gas fee and did not upgrade the code hash. The optimized replacement
-  artifact is now 309,959 bytes; replacing the 223,908-byte deployed code would
-  raise storage usage to about 320,290 bytes. Against the account's 2026-12-16
-  balance of 2.394978795 NEAR, approximately 0.807921 additional NEAR is still
-  required for state storage (plus a small gas margin). Deployment remains
-  blocked until the contract account is funded; no user funds were moved from
-  any other account.
+  artifact is now 309,959 bytes; replacing the 223,907-byte deployed code would
+  raise storage usage to 320,291 bytes. `widespread-near/scripts/upgrade-mainnet.mjs`
+  now performs the hash/storage dry-run, queries the live protocol storage
+  price, reserves 0.01 NEAR for gas, and deploys only when invoked without
+  `DRY_RUN`. Its verified 2026-12-16 dry-run showed balance 2.394979 NEAR,
+  total requirement 3.212910 NEAR, and a 0.817931 NEAR shortfall. Deployment
+  remains blocked until the contract account is funded; no user funds were
+  moved from any other account.
 - No ICP mainnet `canister_ids.json` exists in this checkout. The canister
   implementation is locally tested, but mainnet deployment requires a secure
   funded dfx identity/cycles; the insecure local `default` identity is not an

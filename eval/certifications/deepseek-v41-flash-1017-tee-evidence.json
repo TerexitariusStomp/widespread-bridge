@@ -1,0 +1,94 @@
+{
+  "schema": "wide-near-tee-evidence/1",
+  "generated_at": "2026-12-16T06:06:35.220Z",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "artifact_uri": "hf://deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "artifact_pin": "1bae0e1088993b9b82de08f59de5be5a34e42170",
+  "base_url": "https://cloud-api.near.ai/v1",
+  "verifier": {
+    "sdk": "@nearai/inference-sdk",
+    "sdk_version": "0.4.0",
+    "artifact_binding": "near-compose-manager-hf-revision",
+    "image_provenance": "nearai-compose-manager-and-inference-proxy-slsa",
+    "compose_repository": "nearai/cvm-compose-files"
+  },
+  "attestation": {
+    "verified_at": 1797401195220,
+    "model_instances": 3,
+    "instances": [
+      {
+        "signing_address": "236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c",
+        "signing_algo": "ed25519",
+        "tcb_status": "UpToDate",
+        "advisory_ids": [],
+        "deployment_provenance": "verified",
+        "gpu_evidence_count": 8,
+        "compose_refs": [
+          {
+            "action": "compose_up",
+            "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+            "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+            "file_sha256": "e6cdbfaac1217049f394f1522ecf0f4cc3a6552d73914b87886bfcf037526a55"
+          }
+        ]
+      },
+      {
+        "signing_address": "236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c",
+        "signing_algo": "ed25519",
+        "tcb_status": "UpToDate",
+        "advisory_ids": [],
+        "deployment_provenance": "verified",
+        "gpu_evidence_count": 8,
+        "compose_refs": [
+          {
+            "action": "compose_up",
+            "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+            "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+            "file_sha256": "e6cdbfaac1217049f394f1522ecf0f4cc3a6552d73914b87886bfcf037526a55"
+          },
+          {
+            "action": "compose_up",
+            "commit": "b6c59d58bdd1dad2ab22f8bd1de2d7f8c7160f18",
+            "file": "prod/util-empty-volume.yaml",
+            "file_sha256": "b07ef648048f9f7a83ebd689c4c85c7407ec41b13748c9c61ffee15087b7e15a"
+          },
+          {
+            "action": "compose_up",
+            "commit": "eb5fd4bc1d11c719def5e02ee93c9f82d69a971a",
+            "file": "prod/rotate-compose-manager-token.yaml",
+            "file_sha256": "3154095bde664e261c18e034f2c74419014559583e260799f1528fd9bb016371"
+          },
+          {
+            "action": "compose_up",
+            "commit": "92a67a08fca81e86cb27a5626bfc26df6e8b52c5",
+            "file": "prod/sage.yaml",
+            "file_sha256": "1a8a0aa79ff15ca319b0f6ea9d133adab4d06d531429d94cdc2f259cf873e9d4"
+          }
+        ]
+      },
+      {
+        "signing_address": "236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c",
+        "signing_algo": "ed25519",
+        "tcb_status": "UpToDate",
+        "advisory_ids": [],
+        "deployment_provenance": "verified",
+        "gpu_evidence_count": 8,
+        "compose_refs": [
+          {
+            "action": "compose_up",
+            "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+            "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+            "file_sha256": "e6cdbfaac1217049f394f1522ecf0f4cc3a6552d73914b87886bfcf037526a55"
+          },
+          {
+            "action": "compose_up",
+            "commit": "eb5fd4bc1d11c719def5e02ee93c9f82d69a971a",
+            "file": "prod/rotate-compose-manager-token.yaml",
+            "file_sha256": "3154095bde664e261c18e034f2c74419014559583e260799f1528fd9bb016371"
+          }
+        ]
+      }
+    ],
+    "verification_transcript_sha256": "cb2dd7eb5184c2bee99df8fcdf28073797f5e9fed412e86148bef45ee4b1a2d9"
+  }
+}

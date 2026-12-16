@@ -29,12 +29,14 @@ bounties, emission mints, judge integrity, sealed deliverable secrecy.
 | T9 | Injection → payout via verdict spoof | `bot-verdict`/`mirrors` endpoints | bearer auth + defense-in-depth gates inside handlers | token theft is out of scope |
 | T10 | Claimant reverse-engineers hidden check | probing the acceptance wasm | `hiddenCheckProbe` payer/controller-gated; check runs once at settle | payer could leak own check — consensual |
 | T11 | Leashed-agent capture | stolen agent key spends | `ag:{p}` modes/caps gate claims + withdrawals; refusals produce replayable receipts | controller capture is governance's problem |
-| T12 | Model substitution / fake judge | operator swaps model or output | certified-seat artifact/harness pins plus `provider_tee` signatures over exact request/response bytes where available; unsigned endpoints are explicitly `request_response_binding:none` | Workers-AI and the live Modal fallback paths are unsigned; a certificate without provider/TEE binding is measurement evidence, not proof of remote weight identity |
+| T12 | Model substitution / fake judge | operator swaps model or output | certified-seat artifact/harness pins plus `provider_tee` signatures over exact request/response bytes and, for `verified-tee` certificates, compose-manager evidence that the attested deployment serves the pinned Hugging Face snapshot; unsigned endpoints are explicitly `request_response_binding:none` | Workers-AI and the live Modal fallback paths are unsigned; a certificate without provider/TEE binding is measurement evidence, not proof of remote weight identity |
 
 ## Assumptions
 
 - NEAR AI `provider_tee` signatures verify the exact bytes — a verified
-  response really ran in the model's TEE.
+  response really ran in the model's TEE. Weight identity additionally
+  depends on the measured compose-manager deployment, image provenance,
+  and Hugging Face revision evidence described in `docs/judge-certification-v1.md`.
 - The canister's wasm evaluator is deterministic: same input, same
   verdict, every replica — that's why hidden checks gate settlement.
 - The events chain's hash chain + subnet-signed tip is the integrity

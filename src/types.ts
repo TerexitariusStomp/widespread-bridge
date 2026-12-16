@@ -28,6 +28,8 @@ export interface Env {
   NEAR_AI_MODEL?: string;
   /** Require byte-exact verified provider-TEE receipts for NEAR AI judge calls. */
   NEAR_AI_REQUIRE_TEE?: string;
+  /** Test/audit override for the pinned NEAR AI compose-file raw base. */
+  NEAR_AI_COMPOSE_RAW_BASE?: string;
   // Unified bounty feed — source credentials + watchlists (all optional;
   // each source degrades independently when unset/unreachable)
   GITHUB_TOKEN?: string;

@@ -14,6 +14,7 @@
     "src/judge/evidence.ts",
     "src/judge/trace.ts",
     "src/judge/harness.ts",
+    "src/judge/near-tee-policy.ts",
     "scripts/oss-ledger-check.mjs",
     "scripts/compliance-scan.sh",
     "src/adjudicator.ts",
@@ -501,6 +502,22 @@
         ".venv-judge/lib/python3.12/site-packages/cryptography/hazmat/primitives/serialization"
       ],
       "measurement_rationale": "ed25519 primitive and key serialization modules directly consumed by certificate signing; unrelated cryptography backends and algorithms are not counted",
+      "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream"
+    },
+    {
+      "capability": "TEE attestation, exact response signature, and image-provenance verification",
+      "repo": "nearai/inference-sdk",
+      "license": "MIT",
+      "role": "provenance-runtime",
+      "status": "selected",
+      "replacement_loc": 7639,
+      "measurement": "scc-measured",
+      "replacement_credit": true,
+      "version": "@nearai/inference-sdk 0.4.0",
+      "measurement_paths": [
+        "node_modules/@nearai/inference-sdk/dist/index.js"
+      ],
+      "measurement_rationale": "browser/worker SDK bundle actually imported for gateway/model attestation, exact response verification, deployment policy callbacks, and Sigstore/SLSA image-provenance verification; the duplicate Node bundle is not counted",
       "denominator_rationale": "consumed upstream capability counted at the measured module/path granularity used by the certified-judge workstream"
     }
   ],

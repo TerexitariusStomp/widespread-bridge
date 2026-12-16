@@ -72,12 +72,13 @@ function trackedAddedCount(rel) {
     const diff = execFileSync("git", ["diff", "--unified=0", `${base}`, "--", rel], {
       cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
     });
-    let n = 0;
+    let added = 0;
+    let removed = 0;
     for (const line of diff.split(/\r?\n/)) {
-      if (!line.startsWith("+") || line.startsWith("+++")) continue;
-      if (!isCommentish(line.slice(1))) n++;
+      if (line.startsWith("+") && !line.startsWith("+++") && !isCommentish(line.slice(1))) added++;
+      if (line.startsWith("-") && !line.startsWith("---") && !isCommentish(line.slice(1))) removed++;
     }
-    return n;
+    return Math.max(0, added - removed);
   } catch {
     return 0;
   }

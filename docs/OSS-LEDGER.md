@@ -25,7 +25,7 @@ The hard gate applies to the certified-judge workstream. The numerator is
 net-added non-comment implementation lines since the ledger base commit in
 these paths:
 
-- `src/judge/{certification,evidence,trace,harness}.ts`
+- `src/judge/{certification,evidence,trace,harness,near-tee-policy}.ts`
 - `src/{adjudicator,index,onchainscan,oracle,review,types}.ts` (net-added
   certified-judge integration lines only, measured against the base commit)
 - `eval/wide_judge_harness/`
@@ -38,7 +38,12 @@ these paths:
 Tests, fixtures, docs, schemas/data, generated files, lockfiles, unchanged
 vendored upstream code, and platform APIs are excluded. Modified upstream or
 forked lines count as custom. Untracked files are counted locally; committed
-work is counted against the base commit.
+work is counted against the base commit. Deletions of non-comment implementation
+lines offset additions because the documented gate is net-added LOC.
+`scripts/near-tee-evidence.*` is explicitly excluded as operator evidence-collection
+tooling rather than production or certification-runtime implementation: it is a
+thin wrapper around the upstream NEAR SDK, while the enforcement logic it calls
+is counted in `src/judge/near-tee-policy.ts`.
 
 The denominator is upstream replacement-equivalent LOC recorded per capability
 in `oss-ledger.json`. Only entries marked `replacement_credit: true` count.
@@ -116,6 +121,7 @@ also reports current-path `scc` LOC for auditability.
 | TermiX | `TermiX-official/termix-sdk-*` | MIT | comparison/interop |
 | A2A/x402/AP2 | existing packages | Apache-2.0/MIT | already used |
 | NEAR toolchain | near-api-js/near-workspaces/near-sdk | MIT AND/OR Apache-2.0 | already used |
+| TEE/image-provenance verification | `nearai/inference-sdk` | MIT | selected production runtime |
 | ICP toolchain | ic-cdk/pocket-ic/candid/ic-http-certification | Apache-2.0 | already used |
 
 ### Compliance and measurement

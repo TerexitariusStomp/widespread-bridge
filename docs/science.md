@@ -26,7 +26,7 @@ marked **ADOPTED**.
 
 | Finding | Source | Our response |
 |---|---|---|
-| Production TEE inference with per-request hardware attestation (Intel TDX + NVIDIA TEE), Ed25519-signed, nonce-bound | NEAR AI Cloud launch (Dec 2025) + published model-attestation verification docs | `provider_tee` verdicts align — already shipped. Roadmap: verify `model_attestations[]` fields explicitly (nonce binding, `intel_quote`, `signing_public_key`) per their docs |
+| Production TEE inference with per-request hardware attestation (Intel TDX + NVIDIA TEE), Ed25519-signed, nonce-bound | NEAR AI Cloud launch (Dec 2025) + published model-attestation verification docs | `provider_tee` verdicts plus SDK-verified model attestations align — shipped. Certified `verified-tee` seats also require compose-manager evidence binding the served Hugging Face snapshot to the certificate artifact pin, digest-pinned deployment images, and authenticated NEAR image-build provenance |
 | E2EE inference flows exist — prompt encrypted to enclave, plaintext never visible to operator | same | Basis for the confidential-markets adjudication path (`plan-confidential-markets.md` C3) |
 
 ## Verification economics

@@ -87,8 +87,10 @@ release:
 Earlier moderate/high npm findings were removed by dropping unused root-worker
 dependencies (`@atproto/api`, `metascraper`, and `chainsig.js`; their separate
 nested-project uses were not removed) and by pinning the vulnerable `fflate`
-line. The ICP `rand` finding was remediated by upgrading `libsecp256k1` to
-0.7.2, which uses fixed `rand` 0.8.x.
+line. The ICP `rand`/`getrandom` wasm-build blocker was remediated by pinning
+`libsecp256k1` 0.7.2 with default features disabled and only `static-context`
+enabled; the recovery primitive is covered by a regression test and the scoped
+Rust scan remains clean.
 
 ## Why not ORT in this phase
 

@@ -5,6 +5,7 @@
 import { verdictMass, pairedInterventionAttenuate, recordPairedInterventionDelta, formatNormalize, panelVoteWeighted, voteOutcomeStats, cyclicSeat, bucketCalibratedScore } from "./judge/index";
 import { sentryScan, sentryStrip } from "./judge/sentry";
 import { certificationRequired, verifySeatCertificate, sha256Hex, type JudgeCertificate, type CertVerification } from "./judge/certification";
+import { verifyAttestedArtifactDeployment, type AttestedDeploymentShape } from "./judge/near-tee-policy";
 import { validateEvidenceFirstOutput } from "./judge/evidence";
 import { buildSeatTrace, commitment, panelTracePin, type JudgeSeatTrace } from "./judge/trace";
 import { callOpenAiSeat, parsePanelSeats, type JudgeSeatConfig } from "./judge/harness";
@@ -243,10 +244,14 @@ function extractJson(text: string): Record<string, unknown> | null {
  * response signature checks, and signer matching; this adapter exists only
  * because verdict traces must expose the same exact bytes as commitments. */
 const nearClients = new Map<string, InferenceClient>();
-function nearClient(env: Env, base: string): InferenceClient {
-  const key = `${base}|${env.NEAR_AI_API_KEY?.slice(-8) ?? ""}`;
+function nearClient(env: Env, base: string, cert?: JudgeCertificate): InferenceClient {
+  const artifactKey = cert
+    ? `${cert.model.model_id}|${cert.model.artifact_uri}|${cert.model.artifact_pin}|${cert.inference_evidence.request_response_binding}`
+    : "";
+  const key = `${base}|${env.NEAR_AI_API_KEY?.slice(-8) ?? ""}|${artifactKey}`;
   let c = nearClients.get(key);
   if (!c) {
+    const verifiedTee = cert?.inference_evidence.request_response_binding === "verified-tee";
     c = new InferenceClient({
       baseUrl: base,
       apiKey: env.NEAR_AI_API_KEY,
@@ -254,13 +259,18 @@ function nearClient(env: Env, base: string): InferenceClient {
       // exact provider-signed response bytes. TEE attestation still verifies
       // the serving side; E2EE can be layered later without changing pins.
       e2ee: false,
+      ...(verifiedTee ? {
+        deploymentPolicy: async ({ model, deployment }: { model: string; deployment: AttestedDeploymentShape }) => {
+          await verifyAttestedArtifactDeployment(env, cert, model, deployment);
+        },
+      } : {}),
     });
     nearClients.set(key, c);
   }
   return c;
 }
 
-async function nearAiCall(env: Env, input: AdjudicatorInput, prompt?: string, modelOverride?: string, systemOverride?: string): Promise<{
+async function nearAiCall(env: Env, input: AdjudicatorInput, prompt?: string, modelOverride?: string, systemOverride?: string, cert?: JudgeCertificate): Promise<{
   raw: string; rawResponseBody: string; requestBody: string; model: string; signature_id?: string; tee_signature?: unknown;
   tee_verification?: { signatureKind?: string; verified: boolean; error?: string };
   logprobs?: { token: string; logprob: number; top_logprobs?: { token: string; logprob: number }[] }[];
@@ -309,7 +319,7 @@ async function nearAiCall(env: Env, input: AdjudicatorInput, prompt?: string, mo
     };
   }
 
-  const client = nearClient(env, base);
+  const client = nearClient(env, base, cert);
   const req = new Request(`${base.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json", "accept-encoding": "identity" },
@@ -446,7 +456,7 @@ async function callJudge(env: Env, input: AdjudicatorInput, seatInput: string | 
       raw = r.raw; rawResponseBody = r.rawResponseBody; rawRequest = r.requestBody; lp = r.logprobs; usedModel = r.model;
     } else if (useNearAi && !model.startsWith("@cf/")) {
       try {
-        const r = await nearAiCall(env, input, prompt, model);
+        const r = await nearAiCall(env, input, prompt, model, undefined, cert);
         raw = r.raw; rawResponseBody = r.rawResponseBody; rawRequest = r.requestBody;
         sig = { signature_id: r.signature_id, tee_signature: r.tee_signature, tee_verification: r.tee_verification };
         lp = r.logprobs; usedModel = r.model;
@@ -775,7 +785,7 @@ async function scoreCall(
       usedModel = res.model;
     } else if (useNearAi && provider !== "workers-ai" && !seat.model.startsWith("@cf/")) {
       try {
-        const res = await nearAiCall(env, input, prompt, seat.model, SCORE_SYSTEM);
+        const res = await nearAiCall(env, input, prompt, seat.model, SCORE_SYSTEM, cert);
         raw = res.raw;
         rawResponseBody = res.rawResponseBody;
         requestBody = res.requestBody;

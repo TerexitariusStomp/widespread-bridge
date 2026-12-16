@@ -36,10 +36,12 @@
     "sbom": "bash scripts/compliance-scan.sh",
     "licenses:python": "pip-licenses --format=json --output-file=docs/licensing/python-licenses.json",
     "licenses:rust": "cd widespread-icp && cargo deny check licenses",
-    "compliance": "npm run oss:check && bash scripts/compliance-scan.sh"
+    "compliance": "npm run oss:check && bash scripts/compliance-scan.sh",
+    "tee:evidence": "node scripts/near-tee-evidence.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261114.1",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "viem": "^2.57.19",
     "vitest": "^5.1.0",
