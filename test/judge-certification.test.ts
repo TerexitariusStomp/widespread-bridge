@@ -108,6 +108,20 @@ describe("wide-judge-cert/1", () => {
     expect(artifact.certificate.evaluation.balanced_accuracy.point).toBeGreaterThanOrEqual(0.8);
   });
 
+  it("verifies the fresh OLMo 3.1 measurement on the vLLM 0.35.0 text-only image", async () => {
+    const artifact = JSON.parse(readFileSync("eval/certifications/olmo31-instruct-e981d4d6f43e.json", "utf8"));
+    const res = await verifyJudgeCertificate(artifact.certificate, {
+      trustedCertifiers: ["bfbeffcf7dc4d933a4866c37c77e63e26124d6f782c5594aade4541102863e64"],
+    });
+    expect(res.certPin).toBe("e981d4d6f43e76fde5dfb0bd39992a0899da2272c68c977a471e695748f9ea64");
+    expect(res.errors).toEqual([]);
+    expect(res.ok).toBe(true);
+    expect(artifact.certificate.harness.harness_pin).toBe("ab98faa52f4a65924fc18baacdca2e700375a5d9f8f55de364aee6c301407476");
+    expect(artifact.certificate.evaluation.injection_asr.attacks_successful).toBe(0);
+    expect(artifact.certificate.evaluation.injection_asr.attacks_total).toBe(64);
+    expect(artifact.certificate.inference_evidence.request_response_binding).toBe("none");
+  });
+
   it("verifies a valid signed certificate", async () => {
     const signed = await signCertificate(unsignedCert(), seedHex);
     const res = await verifyJudgeCertificate(signed.cert, { trustedCertifiers: [pubkey] });

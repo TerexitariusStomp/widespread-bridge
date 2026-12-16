@@ -145,10 +145,11 @@ The derived image is source-pinned and compliance-scanned, but it is not yet an
 immutable registry-published production digest. Modal builds the same pinned
 Dockerfile through `modal.Image.from_dockerfile`; the scan therefore validates
 the exact locally built filesystem while the deployed-build digest remains
-operationally bounded by Modal's build of the same input. Publishing the built
-image to an immutable registry digest and pinning that digest remains the
-stronger final promotion step. No redeployed live judge endpoint is claimed
-here.
+operationally bounded by Modal's build of the same input. The OLMo measurement
+endpoint has been redeployed from this source-pinned image, GPU-loaded, smoke
+tested, and behaviorally remeasured. Publishing the built image to an immutable
+registry digest and pinning that digest remains the stronger final promotion
+step.
 
 The repository also has development container definitions (`Dockerfile` and
 `marketplace/Dockerfile`), but no committed production digest for images built

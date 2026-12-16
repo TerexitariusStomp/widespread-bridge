@@ -4,11 +4,12 @@ Deploy from the repository root with:
 
     modal deploy eval/modal_judge_server.py
 
-The Modal secret `wide-judge-cert-v2` must contain `MODEL_API_KEY`. Proxy
-credentials stay outside the repository. Environment variables select the
-immutable Hugging Face revision, app, cache volume, dense/MoE parser args, GPU,
-and served model name; defaults preserve deliberate-v2. The serving image is the
-pinned text-only derived image in eval/judge-vllm-text.Dockerfile.
+The Modal secret named by `MODAL_SECRET_NAME` (default `wide-judge-cert-v2`)
+must contain `MODEL_API_KEY`. Proxy credentials stay outside the repository.
+Environment variables select the immutable Hugging Face revision, app, cache
+volume, dense/MoE parser args, GPU, and served model name; defaults preserve
+deliberate-v2. The serving image is the pinned text-only derived image in
+eval/judge-vllm-text.Dockerfile.
 """
 
 import json
@@ -36,7 +37,7 @@ image = (
     })
     .entrypoint([])
 )
-model_api_secret = modal.Secret.from_name("wide-judge-cert-v2", required_keys=["MODEL_API_KEY"])
+model_api_secret = modal.Secret.from_name(os.environ.get("MODAL_SECRET_NAME", "wide-judge-cert-v2"), required_keys=["MODEL_API_KEY"])
 model_volume = modal.Volume.from_name(os.environ.get("MODAL_VOLUME_NAME", "more-deliberate-judge-cache"), create_if_missing=True)
 
 

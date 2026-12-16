@@ -4,18 +4,19 @@
     "independent_holdout_ref": "wide-judge-harness corpora content-pinned inside certificate; local goldset/more-* artifacts postdate the fixed OLMo training artifact"
   },
   "certification_measurement": {
-    "artifact": "eval/certifications/olmo31-instruct-646ebd290d91.json",
-    "certificate_pin": "646ebd290d9104720625d6237b536017eb6d92d5a60fdc2b6cce8b923c3a2847",
+    "artifact": "eval/certifications/olmo31-instruct-e981d4d6f43e.json",
+    "certificate_pin": "e981d4d6f43e76fde5dfb0bd39992a0899da2272c68c977a471e695748f9ea64",
     "limits": [
       "request_response_binding none: endpoint evidence does not prove which weights executed",
-      "measurement-only serving image fails the exact dependency/container compliance gate",
+      "serving image is a source-pinned Modal Dockerfile build, not yet an immutable registry-published final digest",
       "certification rows reused for harness/interface iteration",
       "contest winner accuracy 0.75 and nuisance formatting flipped 1/4 paired verdicts",
       "local measurement-certifier signature, not an independent production certifier endorsement"
     ],
     "prior_failed_measurement": "eval/certifications/olmo31-instruct-af5e0df64e7d.json",
-    "rows": "eval/certifications/olmo31-instruct-646ebd290d91.rows.jsonl",
-    "runtime_floor_validation": "passes current TypeScript certification-floor validation"
+    "rows": "eval/certifications/olmo31-instruct-e981d4d6f43e.rows.jsonl",
+    "runtime_floor_validation": "passes current TypeScript certification-floor validation",
+    "superseded_passing_measurement": "eval/certifications/olmo31-instruct-646ebd290d91.json"
   },
   "created_for": "knowledge-integrated judge certification",
   "knowledge_integration": {
@@ -66,12 +67,12 @@
   "serving": {
     "app": "wide-judge-cert-olmo31-instruct",
     "endpoint": "https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run",
-    "image": "public.ecr.aws/whitecircle/halo@sha256:d52223b873a9e58f281591b1fb1f149d8fd5a75da2ed44ddb6cf18c729f930db",
-    "image_compliance_status": "fails exact Grype high/critical gate as measured on 2026-12-16; measurement-only infrastructure, not production-clean",
+    "image": "source-pinned eval/judge-vllm-text.Dockerfile; local scanned build widespread-judge-vllm@sha256:4efe52796a7455ceb33ea11f4f94429eae6ded9ff9534f499f0700f476c69369",
+    "image_compliance_status": "2026-12-16 scan of the derived text-only vLLM 0.35.0 image found zero high/critical Grype matches; residual medium/low Ubuntu userland findings documented in docs/licensing/README.md; not yet registry-published",
     "model_source": "hf://allenai/Olmo-3.1-32B-Instruct@ac0587e4a7744a551c059d8cd17ba220bc940dae",
     "provider": "modal",
     "request_response_binding": "none",
     "served_model": "olmo-3.1-32b-instruct",
-    "template_patch": "vLLM 0.32.0 startup probing is incompatible with the stock OLMo chat template tools Undefined serialization; the deployment patches only tools-undefined handling in the pinned template before serving."
+    "template_patch": "The deployment patches only tools-undefined handling in the pinned OLMo chat template before serving; vLLM 0.35.0 loaded the patched dense text-only configuration successfully."
   }
 }

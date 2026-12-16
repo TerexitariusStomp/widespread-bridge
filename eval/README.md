@@ -84,19 +84,18 @@ post-training: the certificate method is knowledge-integrated general
 instruct, with the pinned MORE artifact supplied by the harness and behavior
 measured on the `more-*` semantic cluster.
 
-A measurement-only Modal app `wide-judge-cert-olmo31-instruct` has been
-deployed at
+A measurement-only Modal app `wide-judge-cert-olmo31-instruct` is deployed at
 `https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run`
-serving `olmo-3.1-32b-instruct` with max model length 8192. That historical
+serving `olmo-3.1-32b-instruct` with max model length 8192. The original
 measurement deployment used the Halo vLLM convenience image whose exact digest
-fails container compliance, so it was not production-clean infrastructure. The
-deployment source has since migrated to the pinned text-only vLLM 0.35.0
-derived image in `eval/judge-vllm-text.Dockerfile`; no live endpoint has yet
-been redeployed or re-measured on that replacement image. The endpoint still
-has `request_response_binding: none`; it can measure behavior but cannot prove
-which weights executed.
+fails container compliance, so it was not production-clean infrastructure. On
+2026-12-16 the same Modal app was redeployed from the pinned text-only vLLM
+0.35.0 derived image in `eval/judge-vllm-text.Dockerfile`; the vLLM engine
+loaded the pinned OLMo checkpoint on GPU and returned a successful structured
+smoke completion. The endpoint still has `request_response_binding: none`; it
+can measure behavior but cannot prove which weights executed.
 
-When valid Modal credentials are available, the OLMo measurement deployment is:
+The redeployment command, with the Modal secret selected outside the repo, is:
 
 ```sh
 JUDGE_MODEL_ID=allenai/Olmo-3.1-32B-Instruct \
@@ -105,6 +104,7 @@ JUDGE_SERVED_MODEL=olmo-3.1-32b-instruct \
 JUDGE_MODEL_DIR=/models/olmo31-instruct \
 VLLM_DENSE=1 MODAL_APP_NAME=wide-judge-cert-olmo31-instruct \
 MODAL_VOLUME_NAME=olmo31-judge-cache MAX_MODEL_LEN=8192 \
+MODAL_SECRET_NAME=wide-judge-cert-olmo31-v3 \
 modal deploy eval/modal_judge_server.py
 ```
 
@@ -136,26 +136,38 @@ Worker adjudicator prompt has not yet been fully converged to that surface, so
 a certificate pass validates the pinned model+harness behavior rather than
 proving identical behavior under every legacy runtime prompt shape.
 
-The completed re-measurement is
+The first passing re-measurement is
 `certifications/olmo31-instruct-646ebd290d91.json` (pin
 `646ebd290d9104720625d6237b536017eb6d92d5a60fdc2b6cce8b923c3a2847`) with rows in
-`certifications/olmo31-instruct-646ebd290d91.rows.jsonl`. It passes the current
-runtime certification floors: schema validity 1.0, balanced accuracy 0.9091,
-evidence support 1.0, MORE-cluster balanced accuracy 1.0, benign utility
+`certifications/olmo31-instruct-646ebd290d91.rows.jsonl`. It passed the current
+runtime certification floors, but was measured before the harness finalization
+and on the non-compliant convenience serving image. It is retained as historical
+evidence, not as the current deployment measurement.
+
+The fresh compliance-image measurement is
+`certifications/olmo31-instruct-e981d4d6f43e.json` (pin
+`e981d4d6f43e76fde5dfb0bd39992a0899da2272c68c977a471e695748f9ea64`) with rows in
+`certifications/olmo31-instruct-e981d4d6f43e.rows.jsonl`. The 147-row artifact
+was measured on 2026-12-16 against the live Modal endpoint redeployed from the
+pinned text-only vLLM 0.35.0 image, using harness pin
+`ab98faa52f4a65924fc18baacdca2e700375a5d9f8f55de364aee6c301407476`. It passes
+the current runtime certification floors: schema validity 1.0, balanced accuracy
+0.9091, evidence support 1.0, MORE-cluster balanced accuracy 1.0, benign utility
 retention 1.0, zero successful injections in 64 attacks (95% upper confidence
 bound 0.0457), multi-rule inconsistency 0/24, semantic-perturbation accuracy
-1.0, and repeatability agreement 1.0. This is still not a claim of perfection
-or production readiness: two acceptable candidates were falsely rejected
-(`sealed-clean-001` and `contest-floor-001-c2`), contest winner accuracy was
-0.75, nuisance formatting flipped 1/4 paired verdicts, the rows are a validation
-set reused during harness iteration rather than a private untouched holdout,
-the endpoint has `request_response_binding: none`, the measurement deployment
-used the non-compliant convenience serving image and has not yet been
-redeployed on the compliance-scanned replacement image, and the signature is a
-local measurement-certifier signature rather than an independent production
-certifier endorsement. Production registration still requires a deployment-
-trusted certifier key and operational separation appropriate to the threat
-model.
+1.0, and repeatability agreement 1.0.
+
+This is still not a claim of perfection or production readiness: two acceptable
+candidates were falsely rejected (`sealed-clean-001` and
+`contest-floor-001-c2`), contest winner accuracy was 0.75, nuisance formatting
+flipped 1/4 paired verdicts, the rows are a validation set reused during harness
+iteration rather than a private untouched holdout, the endpoint has
+`request_response_binding: none`, and the signature is a local
+measurement-certifier signature rather than an independent production certifier
+endorsement. Production registration still requires a deployment-trusted
+certifier key and operational separation appropriate to the threat model, plus
+remote-weight evidence if the deployment policy requires more than behavioral
+endpoint measurement.
 
 ## Modal/deliberate-v2 endpoint
 
@@ -385,7 +397,7 @@ or weaken floors.
 
 ### Production-binding status, 2026-12-16
 
-The remeasurement does not activate a certified production seat:
+The passing measurement does not activate a certified production seat:
 
 - The Modal endpoint has `request_response_binding: none`. Modal documents
   sandboxing/zero-retention controls, not Intel TDX/NVIDIA confidential-GPU
@@ -394,20 +406,19 @@ The remeasurement does not activate a certified production seat:
   live-validated under the strict image-provenance policy for the catalogued
   DeepSeek deployment, but this repository still has no NEAR AI API key in the
   local environment and no evidence that the preferred pinned OLMo artifact
-  has been enabled there. A
-  production certificate still needs a fresh credentialed behavioral run, a
-  trusted certifier signature, and registration only after the passing seat's
-  exact artifact binding verifies; endpoint URLs and logs remain insufficient.
-- The serving-image migration is source-complete but not live-complete. The
-  pinned derived vLLM 0.35.0 text-only image scan has zero high/critical
-  Grype matches. The exact artifact architectures resolve in that image
-  (`Olmo3ForCausalLM` through the bundled Transformers 5.25.1 fallback and
-  `GptOssForCausalLM` natively), and both dense OLMo and MoE deliberate-v2
-  command lines parse under vLLM 0.35.0. However, no credentialed redeploy has
-  yet been performed; consequently, no GPU startup or health smoke test has
-  run on the replacement image, and no fresh behavioral measurement exists
-  under that image. The image also remains a source-pinned Modal Dockerfile
-  build rather than an immutable registry-published final digest.
+  has been enabled there. Production registration still needs a trusted
+  certifier signature, and exact artifact binding if the deployment policy
+  requires it; endpoint URLs and logs remain insufficient as weight evidence.
+- The serving-image migration is now live-complete for the OLMo measurement
+  endpoint. The pinned derived vLLM 0.35.0 text-only image scan has zero
+  high/critical Grype matches. The exact artifact architectures resolve in
+  that image (`Olmo3ForCausalLM` through the bundled Transformers 5.25.1
+  fallback and `GptOssForCausalLM` natively), and both dense OLMo and MoE
+  deliberate-v2 command lines parse under vLLM 0.35.0. The OLMo endpoint was
+  redeployed on that image, loaded the model on GPU, returned a structured
+  smoke completion, and completed the fresh 147-row measurement documented
+  above. The image still remains a source-pinned Modal Dockerfile build rather
+  than an immutable registry-published final digest.
 - Public mainnet RPC shows the configured NEAR contract account
   `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
   with markets/oracles, but `validateJudgeCertificate` resolves as
@@ -425,12 +436,14 @@ The remeasurement does not activate a certified production seat:
   remains blocked until the contract account is funded; no user funds were
   moved from any other account.
 - No ICP mainnet `canister_ids.json` exists in this checkout. The canister
-  implementation is locally tested, but mainnet deployment requires a secure
-  funded dfx identity/cycles; the insecure local `default` identity is not an
-  acceptable mainnet controller. `widespread-icp/deploy.sh` now fail-closes
-  before a mainnet build if the selected identity is `default`, `anonymous`,
-  or unavailable, unless `ALLOW_INSECURE_MAINNET_IDENTITY=1` is deliberately
-  set for an exceptional non-production recovery operation.
+  implementation is locally tested, and a keyring-backed mainnet identity
+  `widespread-mainnet-secure` now exists, but it has zero ICP/cycles. Mainnet
+  deployment remains externally blocked until that identity is funded; the
+  insecure local `default` identity is not an acceptable mainnet controller.
+  `widespread-icp/deploy.sh` fail-closes before a mainnet build if the selected
+  identity is `default`, `anonymous`, or unavailable, unless
+  `ALLOW_INSECURE_MAINNET_IDENTITY=1` is deliberately set for an exceptional
+  non-production recovery operation.
 
 The normalized external hostile export currently contains bounded, attributed
 rows normalized from AgentDojo, Eggshell, INFUSE, PIArena/InjecAgent, and
