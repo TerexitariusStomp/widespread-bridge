@@ -419,6 +419,14 @@ The passing measurement does not activate a certified production seat:
   smoke completion, and completed the fresh 147-row measurement documented
   above. The image still remains a source-pinned Modal Dockerfile build rather
   than an immutable registry-published final digest.
+- Worker deployment of the certified-judge routes is source-complete but not
+  live-complete. `wrangler deploy --dry-run` passes and the live worker still
+  returns 404 for `/api/judge/certs` and `/api/judge/scorecards`, but a
+  2026-12-16 `wrangler deploy` attempt failed before upload with Cloudflare
+  authentication error 10000: the configured account id
+  `46966abcfb8f1245ec055842177edcb2` is not one of the accounts visible to the
+  current OAuth token. No worker deployment occurred; publishing the routes
+  requires credentials with access to the configured account.
 - Public mainnet RPC shows the configured NEAR contract account
   `98ae0514a19c52d33f5e037f1705d0cc4f5be8a74adb2c86f9403c8ebbe774c7` is live
   with markets/oracles, but `validateJudgeCertificate` resolves as
@@ -432,7 +440,11 @@ The passing measurement does not activate a certified production seat:
   now performs the hash/storage dry-run, queries the live protocol storage
   price, reserves 0.01 NEAR for gas, and deploys only when invoked without
   `DRY_RUN`. Its verified 2026-12-16 dry-run showed balance 2.394979 NEAR,
-  total requirement 3.212910 NEAR, and a 0.817931 NEAR shortfall. Deployment
+  total requirement 3.212910 NEAR, and a 0.817931 NEAR shortfall. Size
+  reduction experiments do not remove that blocker safely: `wee_alloc` reached
+  265,774 bytes but is rejected for production because RUSTSEC-2022-0054 marks
+  it unmaintained with open memory-leak concerns, while a maintained `talc`
+  allocator experiment still produced a 304,969-byte optimized artifact. Deployment
   remains blocked until the contract account is funded; no user funds were
   moved from any other account.
 - No ICP mainnet `canister_ids.json` exists in this checkout. The canister
