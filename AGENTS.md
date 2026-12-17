@@ -62,6 +62,10 @@ Rust toolchain 1.100 handles both market-rs and widespread-icp.
 ## Verify
 
 `npm test` — worker suite (416 tests). Public endpoints verified post-deploy.
+Worker deploys need the `springforth` wrangler profile: `npx wrangler deploy
+--profile springforth` (the default OAuth profile does not include the production
+account). ICP mainnet deploys go through `NETWORK=ic widespread-icp/deploy.sh`,
+which preflights identity compromise/funding and installs optimized gzip wasm.
 
 Generated with the widespread-skills distribution.
 
