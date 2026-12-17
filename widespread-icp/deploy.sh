@@ -37,8 +37,6 @@ if [ "$NETWORK" = "ic" ]; then
   echo "principal:        $PRINCIPAL"
   echo "ICP account:      $ACCOUNT_ID"
   echo "cycles balance:   ${CYCLES_TEXT:-unknown}"
-  # dfx provisions 3T per fresh canister by default; five canisters need 15T
-  # before install/execution margin. CREATE_CYCLES is raw cycles per canister.
   MINIMUM_TC="${MINIMUM_TC:-$(awk -v c="$CREATE_CYCLES" 'BEGIN { printf "%.3f", c * 5 / 1000000000000 }')}"
   if [ "${SKIP_MAINNET_FUNDING_CHECK:-0}" != "1" ]; then
     if ! awk -v have="${TC:-0}" -v need="$MINIMUM_TC" 'BEGIN { exit !(have + 0 >= need + 0) }'; then
