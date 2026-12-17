@@ -57,6 +57,15 @@ describe("unverifiable — transient infra vs affirmative rejection", () => {
     expect(rec.status).toBe("unverifiable");
   });
 
+  it("judge transport failure → unverifiable rather than a permanent verdict", async () => {
+    const env = await setup(() => jsonRes({ message: { DOI, title: ["A paper"], type: "journal-article" } }));
+    (env as unknown as { AI: { run: unknown } }).AI.run = async () => { throw new Error("judge endpoint down"); };
+    const rec = await runReview(env, "widespread/sci", 1, { force: true });
+    expect(rec.status).toBe("unverifiable");
+    expect(rec.adjudication?.error).toBe("model-call-failed");
+    expect(rec.adjudication?.verdict).toBe("reject");
+  });
+
   it("crossref affirmative absence (404) → rejected, not unverifiable", async () => {
     const env = await setup(() => jsonRes({}, 404));
     const rec = await runReview(env, "widespread/sci", 1, { force: true });

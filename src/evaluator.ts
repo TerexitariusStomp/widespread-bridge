@@ -75,6 +75,7 @@ export async function handleEvaluate(req: Request, env: Env): Promise<Response> 
     verdict: adj.verdict === "accept" ? "complete" : "reject", // ERC-8183 vocabulary
     confidence: adj.confidence,
     reasoning: adj.reasoning,
+    ...(adj.error ? { error: adj.error } : {}),
     ...(adj.panel ? { panel: adj.panel } : {}),
     evidenceHash,
     erc8183: { action: adj.verdict === "accept" ? "complete" : "reject" },

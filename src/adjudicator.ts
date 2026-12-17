@@ -476,6 +476,10 @@ function judgeFailure(model: string, reasoning: string, error: string): JudgeCal
   return { verdict: "reject", reasoning, confidence: 0, model, error };
 }
 
+/** Transport/configuration failure — never evidence against the work itself. */
+export const judgeInfraError = (error?: string) =>
+  ["model-call-failed", "missing-certified-seat-config", "missing-seat-pubkey", "invalid-judge-cert", "model-pin-mismatch"].includes(error ?? "");
+
 function judgeEvidenceContext(input: AdjudicatorInput): Record<string, unknown> {
   return canonicalJudgeSurface(input, "validation").context;
 }
@@ -1196,6 +1200,7 @@ export async function adjudicatePanel(env: Env, input: AdjudicatorInput): Promis
       callJudge(env, input, cyclicSeatConfig(seatCfgs, i, seatSeed), true)),
   );
   const dissent = judges.filter((j) => j.verdict === "reject");
+  const infraError = judges.map((j) => j.error).find(judgeInfraError);
   const accepts = judges.length - dissent.length;
   // Minority-veto: one dissent blocks an accept — the claim stays
   // disputable to the on-chain oracle quorum (and ultimately Kleros),
@@ -1240,6 +1245,7 @@ export async function adjudicatePanel(env: Env, input: AdjudicatorInput): Promis
     ...(harnessPin ? { harness_pin: harnessPin } : {}),
     ...(postPin ? { post_training_pin: postPin } : {}),
     ...(evidenceRates.length ? { evidence_support_rate: Math.min(...evidenceRates) } : {}),
+    ...(infraError ? { error: infraError } : {}),
     panel: await Promise.all(judges.map(async (j) => ({
       model: j.model, verdict: j.verdict, confidence: j.confidence,
       ...(j.signature_id ? { signature_id: j.signature_id } : {}),

@@ -1,6 +1,6 @@
 // The pipeline: claim → evidence → AI verdict → NEAR release → receipt.
 
-import { adjudicate, adjudicatePanel } from "./adjudicator";
+import { adjudicate, adjudicatePanel, judgeInfraError } from "./adjudicator";
 import { rep8004For } from "./rep8004";
 import { crosscheck, findDerivative, gatherCommitEvidence, laterUpstreamFingerprints, upstreamFor } from "./evidence";
 import { oracleEnv, signVerdict, signVerdictV2 } from "./oracle";
@@ -389,7 +389,7 @@ export async function runReview(
     repo,
     seq,
     status: adjudication.error
-      ? "error"
+      ? judgeInfraError(adjudication.error) ? "unverifiable" : "error"
       : !accepted
         ? "rejected"
         : payout?.tx_hash
