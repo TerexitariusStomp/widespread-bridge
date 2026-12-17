@@ -31,6 +31,10 @@
     "NEAR_AI_MODEL": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
     // Workers AI model for the adjudicator seat.
     "LLM_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "JUDGE_CERTIFIERS": "bfbeffcf7dc4d933a4866c37c77e63e26124d6f782c5594aade4541102863e64",
+    "JUDGE_REQUIRE_CERT": "1",
+    "PANEL_SEATS": "3",
+    "PANEL_SEAT_CONFIG": "[{\"model\":\"allenai/Olmo-3.1-32B-Instruct\",\"base_url\":\"https://terexmaps--wide-judge-cert-olmo31-instruct-serve.us-east.modal.run/v1\",\"api_key_env\":\"OLMO31_MODEL_API_KEY\",\"headers_json_env\":\"OLMO31_MODAL_HEADERS_JSON\",\"seat_pubkey\":\"63077a40e99af271b209478b100bf75d2cd3bc0f971cb8e71b2a72fd342f43f6\",\"provider\":\"openai-compatible\",\"generation\":{\"structured_outputs\":\"valid-evidence-paths\"}}]",
     // Minimum adjudicator confidence (0..1) required to release a payout.
     "MIN_CONFIDENCE": "0.6",
     // Surge hardening knobs — seconds. Scan sweeps and doc caches are

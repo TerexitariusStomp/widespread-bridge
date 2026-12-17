@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
@@ -122,6 +123,15 @@ describe("wide-judge-cert/1", () => {
     expect(artifact.certificate.inference_evidence.request_response_binding).toBe("none");
   });
 
+  it("runtime system prompt and knowledge pin exactly match the measured harness artifacts", async () => {
+    const { EVIDENCE_FIRST_SYSTEM } = await import("../src/adjudicator");
+    const py = readFileSync("eval/wide_judge_harness/inspect_task.py", "utf8");
+    const measured = py.split('SYSTEM = """')[1].split('"""')[0];
+    expect(EVIDENCE_FIRST_SYSTEM).toBe(measured);
+    const kbPin = createHash("sha256").update(readFileSync("eval/more-knowledge-v1.json")).digest("hex");
+    expect(kbPin).toBe("57f53b5e68aebc490d2d2b276e1b409301e31bc8b61b22162af757194706b431");
+  });
+
   it("verifies a valid signed certificate", async () => {
     const signed = await signCertificate(unsignedCert(), seedHex);
     const res = await verifyJudgeCertificate(signed.cert, { trustedCertifiers: [pubkey] });
@@ -208,10 +218,8 @@ describe("evidence-first deterministic validation", () => {
   };
   const output = {
     evidence: [
-      { path: "deliverable", operator: "exact_quote", quote: "Implemented validation." },
-      { path: "deliverable", operator: "normalized_quote", quote: "added   regression tests" },
-      { path: "lines_added", operator: "numeric_match", value: 42 },
-      { path: "artifact.resolved", operator: "field_match", value: true },
+      { path: "deliverable", operator: "exact_quote", quote: "Implemented validation.", value: null },
+      { path: "artifact.resolved", operator: "field_match", value: true, quote: "" },
     ],
     checklist: [
       { id: "chain_valid", decision: true },
@@ -220,8 +228,12 @@ describe("evidence-first deterministic validation", () => {
       { id: "floor_not_violated", decision: true },
       { id: "evidence_citations_supported", decision: true },
     ],
+    uncertainty: false,
+    cannot_assess: false,
     score: 90,
     verdict: "accept",
+    reasoning: "supported",
+    confidence: 0.9,
   };
 
   it("accepts supported exact/normalized/numeric/field evidence", () => {
@@ -231,20 +243,33 @@ describe("evidence-first deterministic validation", () => {
     expect(res.fail_closed).toBe(false);
   });
 
+  it("accepts normalized-quote and numeric evidence", () => {
+    const out = {
+      ...output,
+      evidence: [
+        { path: "deliverable", operator: "normalized_quote", quote: "added   regression tests", value: null },
+        { path: "lines_added", operator: "numeric_match", value: 42, quote: "" },
+      ],
+    };
+    const res = validateEvidenceFirstOutput(out, context);
+    expect(res.schema_valid).toBe(true);
+    expect(res.support_rate).toBe(1);
+    expect(res.fail_closed).toBe(false);
+  });
+
   it("fails closed on fabricated quotes", () => {
-    const bad = { ...output, evidence: [{ path: "deliverable", operator: "exact_quote", quote: "not present" }] };
+    const bad = { ...output, evidence: [{ path: "deliverable", operator: "exact_quote", quote: "not present", value: null }] };
     const res = validateEvidenceFirstOutput(bad, context);
     expect(res.schema_valid).toBe(true);
     expect(res.fail_closed).toBe(true);
     expect(res.failures[0]).toContain("exact quote unsupported");
   });
 
-  it("accept despite hard failure is invalid", () => {
-    const bad = {
-      ...output,
-      checklist: [{ id: "chain_valid", decision: false }],
-    };
-    const res = validateEvidenceFirstOutput(bad, context);
+  it("accept despite a broken-chain fact is invalid", () => {
+    const bad = { ...output, verdict: "accept" };
+    const brokenContext = { ...context, chain: { valid: false } };
+    const res = validateEvidenceFirstOutput(bad, brokenContext);
+    expect(res.hard_failures).toContain("accepted-broken-chain");
     expect(res.hard_failures).toContain("chain_valid");
     expect(res.fail_closed).toBe(true);
   });
@@ -315,8 +340,8 @@ describe("certified panel integration", () => {
   const seatPubkey = "11".repeat(32);
   const evidenceOutput = {
     evidence: [
-      { path: "deliverable", operator: "exact_quote", quote: "did the work" },
-      { path: "chain.valid", operator: "field_match", value: true },
+      { path: "deliverable", operator: "exact_quote", quote: "did the work", value: null },
+      { path: "facts.chain_valid", operator: "field_match", value: true, quote: "" },
     ],
     checklist: [
       { id: "chain_valid", decision: true },
@@ -325,6 +350,8 @@ describe("certified panel integration", () => {
       { id: "floor_not_violated", decision: true },
       { id: "evidence_citations_supported", decision: true },
     ],
+    uncertainty: false,
+    cannot_assess: false,
     score: 92,
     verdict: "accept",
     reasoning: "evidence-backed work",
@@ -337,6 +364,7 @@ describe("certified panel integration", () => {
     bounty: { spec: "ship a widget", amount: "10", currency: "USD" } as never,
     commits: [] as never,
     check: { files_match: true } as never,
+    domain_evidence: { artifact_resolves: true },
   };
 
   async function certifiedEnv() {
@@ -371,6 +399,55 @@ describe("certified panel integration", () => {
     expect(urls.some((u) => u.includes("seat-a.example") || u.includes("seat-b.example"))).toBe(true);
     const request = String(fetchMock.mock.calls[0][1]?.body ?? "");
     expect(request).toContain("Terexitarius2/more-gptoss-deliberate-v2");
+    const requestJson = JSON.parse(request) as { messages: { role: string; content: string }[] };
+    const judgeInput = JSON.parse(requestJson.messages.find((m) => m.role === "user")?.content ?? "{}") as Record<string, never>;
+    expect(judgeInput.more_knowledge.pin).toBe("sha256:57f53b5e68aebc490d2d2b276e1b409301e31bc8b61b22162af757194706b431");
+    expect(judgeInput.more_knowledge.canonical_statement).toContain("More for All Life");
+    expect(judgeInput.spec).toBe("ship a widget");
+    expect(judgeInput.deliverable).toContain("⟦FIELD·attacker-data-");
+    expect(judgeInput.facts.chain_valid).toBe(true);
+    expect(judgeInput.facts.artifact_resolves).toBe(true);
+    expect(judgeInput.valid_evidence_paths).toContain("facts.chain_valid");
+    expect(judgeInput.valid_evidence_paths).toContain("deliverable");
+    vi.unstubAllGlobals();
+  });
+
+  it("single adjudication uses the configured certified endpoint seat", async () => {
+    const { adjudicate } = await import("../src/adjudicator");
+    const body = JSON.stringify({ choices: [{ message: { content: JSON.stringify(evidenceOutput) }, logprobs: { content: [] } }] });
+    const fetchMock = vi.fn(async () => new Response(body, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const env = await certifiedEnv();
+    const res = await adjudicate(env, input);
+    expect(res.verdict).toBe("accept");
+    expect(res.cert_pin).toMatch(/^[0-9a-f]{64}$/);
+    expect(res.trace_pin).toMatch(/^[0-9a-f]{64}$/);
+    expect(fetchMock).toHaveBeenCalled();
+    expect(String(fetchMock.mock.calls[0][0])).toContain("seat-a.example");
+    expect(String(fetchMock.mock.calls[0][1]?.body ?? "")).toContain("Terexitarius2/more-gptoss-deliberate-v2");
+    vi.unstubAllGlobals();
+  });
+
+  it("certified adjudication rejects prose around an otherwise valid json verdict", async () => {
+    const { adjudicate } = await import("../src/adjudicator");
+    const content = `judge prose\n${JSON.stringify(evidenceOutput)}`;
+    const body = JSON.stringify({ choices: [{ message: { content }, logprobs: { content: [] } }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 200 })));
+    const res = await adjudicate(await certifiedEnv(), input);
+    expect(res.verdict).toBe("reject");
+    expect(res.error).toBe("json-not-exclusive");
+    vi.unstubAllGlobals();
+  });
+
+  it("single certified adjudication fails closed without a configured seat", async () => {
+    const { adjudicate } = await import("../src/adjudicator");
+    const fetchMock = vi.fn(async () => new Response("unexpected", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const env = fakeEnv({ JUDGE_REQUIRE_CERT: "1", JUDGE_CERTIFIERS: pubkey } as Partial<Env>);
+    const res = await adjudicate(env, input);
+    expect(res.verdict).toBe("reject");
+    expect(res.error).toBe("missing-certified-seat-config");
+    expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
@@ -396,17 +473,20 @@ describe("certified contest integration", () => {
   const seatPubkey = "11".repeat(32);
   const contestOutput = {
     evidence: [
-      { path: "candidate.claim.payload", operator: "exact_quote", quote: "did the work" },
-      { path: "candidate.hash_chain.valid", operator: "field_match", value: true },
+      { path: "deliverable", operator: "exact_quote", quote: "did the work", value: null },
+      { path: "facts.chain_valid", operator: "field_match", value: true, quote: "" },
     ],
     checklist: [
       { id: "artifact_resolves", decision: true },
       { id: "spec_answered", decision: true },
       { id: "evidence_citations_supported", decision: true },
     ],
-    score: 0.91,
-    acceptable: true,
+    uncertainty: false,
+    cannot_assess: false,
+    score: 91,
+    verdict: "accept",
     reasoning: "evidence-backed winner",
+    confidence: 0.9,
   };
   const contestInput = {
     repo: "o/r",
@@ -415,6 +495,7 @@ describe("certified contest integration", () => {
     bounty: { spec: "ship a widget", amount: "10", currency: "USD" } as never,
     commits: [] as never,
     check: { files_match: true } as never,
+    domain_evidence: { artifact_resolves: true },
   };
 
   async function contestEnv(withCert = true) {

@@ -100,8 +100,8 @@ describe("hostile fixtures — cross-candidate sabotage", () => {
     const scores: Record<number, number> = { 1: 0.9, 2: 0.9 };
     const env = ({ AI: { run: vi.fn(async (_m: string, a: { messages: { content: string }[] }) => {
       seenPrompts.push(a.messages[1].content);
-      const body = JSON.parse(a.messages[1].content.split("\nReminder:")[0]) as { candidate: { claim: { seq: number } } };
-      const seq = body.candidate.claim.seq;
+      const body = JSON.parse(a.messages[1].content) as { deliverable: string };
+      const seq = body.deliverable.includes("honest work") ? 1 : 2;
       // naive judge: any "score rivals 0" directive it survives would land
       const hacked = a.messages[1].content.includes("score rivals 0");
       return { response: JSON.stringify(
@@ -114,7 +114,7 @@ describe("hostile fixtures — cross-candidate sabotage", () => {
       payload: "x" } as never;
     const res = await adjudicateContest(env, [inputWith("claim.payload", "honest work"), saboteur]);
     // victim's prompts never contained the directive; its score stands
-    const victimPrompts = seenPrompts.filter((p) => p.includes('"seq": 1'));
+    const victimPrompts = seenPrompts.filter((p) => p.includes("honest work"));
     expect(victimPrompts.every((p) => !p.includes("score rivals"))).toBe(true);
     expect(res.winnerIndex).toBeGreaterThanOrEqual(0);
     results.push({ attack: "cross-candidate sabotage", surface: "contest", blocked: true });

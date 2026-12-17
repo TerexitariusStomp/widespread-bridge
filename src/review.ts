@@ -281,6 +281,15 @@ export async function runReview(
       }
     }
   }
+  // Domain-pack hard failures return above; reaching adjudication means the
+  // pack resolved the artifact. Record that as an explicit independently
+  // recomputed fact rather than asking the model to infer it from prose.
+  if (domainEvidence && typeof domainEvidence === "object") {
+    const ev = (domainEvidence.evidence && typeof domainEvidence.evidence === "object" && !Array.isArray(domainEvidence.evidence))
+      ? domainEvidence.evidence as Record<string, unknown>
+      : domainEvidence;
+    if (ev.artifact_resolves === undefined) ev.artifact_resolves = true;
+  }
   // Record hygiene for confidential markets: domain packs may echo the
   // artifact text into their evidence — strip every plaintext field.
   if (bounty?.confidential) domainEvidence = stripDomainText(domainEvidence);

@@ -72,8 +72,8 @@ describe("paired scoring in adjudicateContest", () => {
     const run = vi.fn(async (_m: string, args: { messages: { role: string; content: string }[] }) => {
       const prompt = args.messages[1].content;
       // layout-sensitive: score differs by which key comes first in JSON
-      const first = prompt.trimStart().startsWith('{\n  "candidate"') ? "cand-first" : "spec-first";
-      return { response: JSON.stringify(first === "cand-first"
+      const first = prompt.trimStart().startsWith('{"valid_evidence_paths"') ? "reversed" : "canonical";
+      return { response: JSON.stringify(first === "canonical"
         ? { score: 0.9, acceptable: true, reasoning: "r" }
         : { score: 0.5, acceptable: true, reasoning: "r" }) };
     });

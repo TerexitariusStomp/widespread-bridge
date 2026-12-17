@@ -59,6 +59,7 @@ export async function handleEvaluate(req: Request, env: Env): Promise<Response> 
     check: { claimed_files: null, recomputed_files: 0, files_consistent: null,
       claimed_lines: null, recomputed_lines: 0, lines_consistent: null,
       commits_verified: 0, commits_total: 0, partial: false },
+    domain_evidence: { artifact_resolves: true, evaluation_mode: "spec-vs-deliverable" },
   });
 
   const evidenceHash = await sha256Hex(JSON.stringify({ description, deliverable, verdict: adj.verdict }));

@@ -53,7 +53,7 @@ describe("adjudicateContest — per-candidate isolation", () => {
     for (const call of spy.mock.calls) {
       const prompt = (call[1] as { messages: { content: string }[] }).messages[1].content;
       const body = JSON.parse(prompt.split("\nReminder:")[0]);
-      expect(body.candidate).toBeDefined();
+      expect(body.deliverable).toBeDefined();
       expect(body.candidates).toBeUndefined(); // single-candidate schema
     }
   });
@@ -92,8 +92,8 @@ describe("adjudicateContest — per-candidate isolation", () => {
     // seat deterministically scores candidate 0 best
     let n = 0;
     const env = envFor((prompt) => {
-      const body = JSON.parse(prompt.split("\nReminder:")[0]) as { candidate: { claim: { seq: number } } };
-      const seq = body.candidate.claim.seq;
+      const body = JSON.parse(prompt) as { deliverable: string };
+      const seq = body.deliverable.includes("claim payload:\na") ? 1 : 2;
       return seq === 1
         ? { score: 0.95, acceptable: true, reasoning: "best" }
         : { score: 0.4, acceptable: true, reasoning: "weak" };
