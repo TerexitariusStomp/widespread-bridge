@@ -5926,7 +5926,7 @@ fn finalizeSettle(marketId: String) -> String {
         meta_set(&mt);
     }
     record_capacity(&m);
-    payout(&m, &vstr(&winner, "claimant"),
+    payout_team(&m, &winner,
         vs(&s, "net").and_then(|x| x.parse().ok()).unwrap_or(0));
     pay_fees(&m, &winner,
         vs(&s, "fee").and_then(|x| x.parse().ok()).unwrap_or(0),
@@ -6565,8 +6565,15 @@ fn payout(_m: &Value, to: &str, amount: u128) {
 /// are atomic with settlement — no post-win subcontract trust.
 fn payout_team(m: &Value, winner: &Value, amount: u128) {
     let contribs: Vec<(String, u128)> = winner.get("contributors")
-        .and_then(|x| serde_json::from_value(x.clone()).ok())
-        .unwrap_or_default();
+        .and_then(|x| serde_json::from_value::<Vec<Value>>(x.clone()).ok())
+        .unwrap_or_default()
+        .iter().filter_map(|c| {
+            let p = c.get("p")?.as_str()?.to_string();
+            let b: u128 = c.get("bps").and_then(|x| x.as_str())
+                .and_then(|s| s.parse().ok())
+                .or_else(|| c.get("bps").and_then(|y| y.as_u64()).map(|n| n as u128))?;
+            Some((p, b))
+        }).collect();
     if contribs.is_empty() {
         payout(m, &vstr(winner, "claimant"), amount);
         return;
