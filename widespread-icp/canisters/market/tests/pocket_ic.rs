@@ -837,6 +837,85 @@ fn futarchy_resolves_false_when_dim_stalls() {
     assert_eq!(m["futarchyOutcome"]["measured"], json!(0));
 }
 
+/// EVM conviction wiring: a futarchy spec carrying evmResolution queues
+/// the outcome into evmout at tick-resolution — the drain target for the
+/// tECDSA-signed resolve(bytes32,bool) on-chain call. The drain itself
+/// needs live RPCs (honest gap in pocket-ic); what this pins is the
+/// queue contract the drain consumes.
+#[test]
+fn futarchy_evm_resolution_queues_outcome() {
+    let e = env();
+    for p in [payer(), oracle_owner(), user2()] { fund(&e, p, 4 * BOUNTY); }
+    let spec = r#"{"futarchy":{"dim":"ecological","minDelta":5,"horizonDays":1,
+        "evmResolution":{"chain":"base-sepolia",
+        "contract":"0x369c71B21D7ba7C4C8F5732ecd11C95b3558D783",
+        "marketIdHex":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}"#
+        .replace("\n        ", "");
+    let bet = call(&e, payer(), "createMarket", encode_args((
+        pay(BOUNTY),
+        Some("sha256:fe".to_string()), Some(spec.to_string()),
+        None::<String>, None::<String>, None::<String>, None::<String>,
+        None::<String>, None::<i64>, None::<String>,
+        Some(1i64), None::<Vec<String>>, None::<String>, None::<String>,
+        Some(false),
+    )).unwrap());
+    let bcid = ship(&e, user2(), &bet, "hbe");
+    reg_oracle(&e, oracle_owner(), "pk1");
+    vote(&e, oracle_owner(), &bet, &bcid, "pk1");
+    settle_payer(&e, &bet, &bcid);
+
+    // move the dim so the outcome is a pass
+    let work = call(&e, payer(), "createMarket", encode_args((
+        pay(BOUNTY),
+        Some("sha256:we".to_string()),
+        Some(r#"{"capacity":{"dim":"ecological","delta":10}}"#.to_string()),
+        None::<String>, None::<String>, None::<String>, None::<String>,
+        None::<String>, None::<i64>, None::<String>,
+        Some(1i64), None::<Vec<String>>, None::<String>, None::<String>,
+        Some(false),
+    )).unwrap());
+    let wcid = ship(&e, user2(), &work, "hwe");
+    vote(&e, oracle_owner(), &work, &wcid, "pk1");
+    settle_payer(&e, &work, &wcid);
+
+    // resolution tick: outcome lands AND the evmout queue carries it
+    advance(&e, 90_000);
+    let m = view(&e, "getMarket", encode_one(bet.clone()).unwrap());
+    assert_eq!(m["futarchyOutcome"]["pass"], json!(true), "{m}");
+
+    // the 5-minute drain consumes entries one tick at a time; advance()
+    // only fires 3 rounds, so drive enough extra ticks for the 8-attempt
+    // retry cap to exhaust into the dead-letter record lane
+    for _ in 0..14 { e.pic.tick(); }
+
+    // the drain pops entries and the sends inevitably fail in pocket-ic
+    // (no real RPC outcalls), re-queueing with attempts+1. The 5-minute
+    // timer only re-fires when time advances, so push another window and
+    // read the pending lane: the entry must be present, mid-retry, with
+    // the full queue contract intact. Happy-path send and dead-letter
+    // lanes need live RPCs (honest pocket-ic gap).
+    advance(&e, 400);
+    let lane = view(&e, "evmoutPending", encode_args(()).unwrap());
+    // the entry must be visible in exactly one lane: pending (re-queued
+    // after a failed send), inflight (send task in progress), or
+    // dead-lettered. Invisible-in-all-three was the pre-inflight-lane bug.
+    let q = lane["pending"].as_array().cloned().unwrap_or_default();
+    let f = lane["inflight"].as_object().cloned().unwrap_or_default();
+    let dead = view(&e, "listRecords",
+        encode_one("evmout-dead".to_string()).unwrap());
+    let d = dead["records"].as_array().cloned().unwrap_or_default();
+    let matches = |x: &Value| x["canisterMarketId"] == json!(bet.clone());
+    let entry = q.iter().find(|x| matches(x))
+        .or_else(|| f.values().find(|x| matches(x)))
+        .or_else(|| d.iter().find(|x| matches(x)))
+        .unwrap_or_else(|| panic!(
+            "evmout entry invisible in every lane; lane: {lane} dead: {dead}"));
+    assert_eq!(entry["pass"], json!(true));
+    assert_eq!(entry["contract"], json!("0x369c71B21D7ba7C4C8F5732ecd11C95b3558D783"));
+    assert_eq!(entry["chain"], json!("base-sepolia"));
+    assert_eq!(entry["marketIdHex"], json!("aa".repeat(32)));
+}
+
 /// KV-state replay: worker KV records replay into canister state with
 /// IDs preserved and nextId advanced so replays can't collide with
 /// fresh markets. Controller-gated; replayed markets settle normally.

@@ -2377,9 +2377,15 @@ fn market_futarchy(m: &Value) -> Option<Value> {
     if !CAP_DIMS[..CAP_VERIFIABLE].contains(&dim.as_str()) { return None; }
     let days = f.get("horizonDays").and_then(|d| d.as_f64()).unwrap_or(0.0);
     if days <= 0.0 { return None; }
-    Some(json!({"dim": dim,
+    let mut out = json!({"dim": dim,
         "minDelta": f.get("minDelta").and_then(|d| d.as_i64()).unwrap_or(1),
-        "horizonDays": days}))
+        "horizonDays": days});
+    // pass through the EVM conviction-resolution mirror target untouched —
+    // tick_horizon consumes it when the outcome lands
+    if let Some(t) = f.get("evmResolution") {
+        out.as_object_mut().unwrap().insert("evmResolution".into(), t.clone());
+    }
+    Some(out)
 }
 
 /// Called once when a market reaches PAID — books the capacity delta
@@ -5687,7 +5693,59 @@ fn encode_evm_resolve(market_id_hex: &str, pass: bool) -> Option<Vec<u8>> {
     Some(data)
 }
 
+/// Pending outbound EVM resolutions — operators watch this lane the way
+/// they watch dead-letters; a queue that never drains means the seat is
+/// out of gas or the chain registry is wrong.
+#[query]
+fn evmoutPending() -> String {
+    let mt = meta_get();
+    let q: Vec<Value> = mt.get("evmout")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    let f = mt.get("evmoutInflight").cloned().unwrap_or(json!({}));
+    jret(json!({"pending": q, "total": q.len(), "inflight": f}))
+}
+
+/// In-flight sends are invisible in the queue — track them so operators
+/// (and tests) can distinguish "drain never ran" from "send in progress",
+/// and so hung or upgrade-orphaned tasks requeue instead of vanishing.
+fn evmout_inflight_add(id: &str, entry: &Value) {
+    let mut mt = meta_get();
+    let mut f: Value = mt.get("evmoutInflight").cloned().unwrap_or(json!({}));
+    let mut e = entry.clone();
+    e.as_object_mut().unwrap().insert("inflightSinceNs".into(), json!(time().to_string()));
+    f.as_object_mut().unwrap().insert(id.to_string(), e);
+    mt.as_object_mut().unwrap().insert("evmoutInflight".into(), f);
+    meta_set(&mt);
+}
+
+fn evmout_inflight_remove(id: &str) {
+    let mut mt = meta_get();
+    let mut f: Value = mt.get("evmoutInflight").cloned().unwrap_or(json!({}));
+    f.as_object_mut().unwrap().remove(id);
+    mt.as_object_mut().unwrap().insert("evmoutInflight".into(), f);
+    meta_set(&mt);
+}
+
+/// Requeue entries whose send task has been in-flight over 30 minutes —
+/// the task is hung or died in an upgrade. A duplicate send is harmless:
+/// the worst case is a second resolve tx reverting on-chain as
+/// already-resolved, which reads exactly like any other send failure.
+fn evmout_requeue_stale() {
+    let now = time();
+    let mt = meta_get();
+    let f: Value = mt.get("evmoutInflight").cloned().unwrap_or(json!({}));
+    let stale: Vec<(String, Value)> = f.as_object().map(|o| o.iter()
+        .filter(|(_, e)| vs(e, "inflightSinceNs").and_then(|s| s.parse::<u64>().ok())
+            .map(|t| now.saturating_sub(t) > 30 * 60 * 1_000_000_000).unwrap_or(false))
+        .map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    for (id, e) in stale {
+        evmout_inflight_remove(&id);
+        evmout_push(&e);
+    }
+}
+
 fn drain_evmout_tick() {
+    evmout_requeue_stale();
     // bounded batch per tick — each send is a spawned async task that
     // re-queues on failure (8-attempt cap, then dead-lettered as a record
     // so operators see stranded resolutions rather than silent loss).
@@ -5703,9 +5761,13 @@ fn drain_evmout_tick() {
             continue;
         };
         let data_hex = identity::hex_encode(&data);
+        let flight_id = format!("{}:{}", chain, mid_hex);
+        evmout_inflight_add(&flight_id, &entry);
+        let fid = flight_id.clone();
         ic_cdk::futures::spawn_017_compat(async move {
             match evm_send(&chain, &contract, &data_hex, None, Some(200_000), None).await {
                 Ok(res) => {
+                    evmout_inflight_remove(&fid);
                     let tx = json!({"chain": chain, "contract": contract,
                         "marketIdHex": mid_hex, "pass": pass,
                         "txHash": res.get("txHash").cloned(),
@@ -5713,6 +5775,7 @@ fn drain_evmout_tick() {
                     events_append("evm_resolve", &tx).await;
                 }
                 Err(e) => {
+                    evmout_inflight_remove(&fid);
                     let mut retry = entry.clone();
                     retry.as_object_mut().unwrap()
                         .insert("attempts".into(), json!(attempts + 1));
@@ -5747,6 +5810,10 @@ fn tick_horizon() {
     let q: Vec<Value> = mt.get("reverify")
         .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
     let mut keep = Vec::new();
+    // evmout pushes must NOT go through evmout_push() here: this function
+    // writes back the top-of-loop meta snapshot at the end, which would
+    // clobber anything pushed mid-loop. Collect and merge before meta_set.
+    let mut evmout_new: Vec<Value> = Vec::new();
     for e in q {
         let due = vs(&e, "dueNs").and_then(|d| d.parse::<u64>().ok()).unwrap_or(u64::MAX);
         if due <= now {
@@ -5774,7 +5841,7 @@ fn tick_horizon() {
                         // execution carries no human operator trust.
                         if let Some(target) = market_futarchy(&m)
                             .and_then(|f| f.get("evmResolution").cloned()) {
-                            evmout_push(&json!({
+                            evmout_new.push(json!({
                                 "chain": target.get("chain").cloned().unwrap_or(json!("")),
                                 "contract": target.get("contract").cloned().unwrap_or(json!("")),
                                 "marketIdHex": target.get("marketIdHex").cloned().unwrap_or(json!("")),
@@ -5798,7 +5865,14 @@ fn tick_horizon() {
         }
         keep.push(e);
     }
-    if keep.len() != q_len(&mt) {
+    let pushed = !evmout_new.is_empty();
+    if pushed {
+        let mut eq: Vec<Value> = mt.get("evmout")
+            .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+        eq.extend(evmout_new);
+        mt.as_object_mut().unwrap().insert("evmout".into(), json!(eq));
+    }
+    if keep.len() != q_len(&mt) || pushed {
         mt.as_object_mut().unwrap().insert("reverify".into(), json!(keep));
         meta_set(&mt);
     }
