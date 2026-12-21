@@ -239,6 +239,31 @@ pub async fn receipt(rpc_url: &str, tx_hash: &str) -> Option<Value> {
     if res.is_null() { None } else { Some(res) }
 }
 
+
+/// Sign an arbitrary digest with the chain key — public wrapper for the
+/// sweep rail (Safe owner signatures over safeTxHash). Returns r||s||v
+/// with v in 27/28 form, matching what Safe v1.3+ expects for EOA owners.
+pub async fn sign_hash(digest: &[u8; 32], key_name: &str)
+    -> Result<[u8; 65], String> {
+    let pk = pubkey(key_name).await?;
+    let (sig, yp) = sign_digest(digest, &pk, key_name).await?;
+    let mut out = [0u8; 65];
+    out[..64].copy_from_slice(&sig);
+    out[64] = 27 + yp;
+    Ok(out)
+}
+
+/// eth_call view helper — returns the raw result bytes.
+pub async fn call_view(rpc_url: &str, to: &str, data: &[u8])
+    -> Result<Vec<u8>, String> {
+    let res = crate::evalauto::post_json(rpc_url, rpc_body("eth_call",
+        json!([{"to": to, "data": format!("0x{}", hex_encode(data))}, "latest"]))).await?;
+    let hexs = res.get("result").and_then(|r| r.as_str())
+        .ok_or_else(|| format!("eth_call: {}", res))?;
+    crate::identity::hex_decode(hexs.strip_prefix("0x").unwrap_or(hexs))
+        .ok_or_else(|| "eth_call: bad hex result".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -207,6 +207,10 @@ service : (opt text, opt text, opt text) -> {
   // threshold-sign → broadcast → return tx hash. The primitive every
   // EVM-side effect (mint, bridgeIn, payout) rides on.
   evmSendTx : (text, text, text, opt text, opt nat64, opt text) -> (text);
+  // Pending outbound EVM resolutions — operators watch this lane the way
+  // they watch dead-letters; a queue that never drains means the seat is
+  // out of gas or the chain registry is wrong.
+  evmoutPending : () -> (text) query;
   // Finalize a ruled court once its appeal window lapses — applies the
   // recorded ruling. Permissionless: the check is deterministic time.
   finalizeCourt : (text, opt text) -> (text);
@@ -571,6 +575,19 @@ service : (opt text, opt text, opt text) -> {
       text,
     );
   suspendChain : (text) -> (bool);
+  // Sweep accrued objective-escrow funds into the registered work-funding
+  // sink. The mandate is mechanical, not trusted: the only transaction this
+  // method will ever sign is a Safe execTransaction whose inner call is an
+  // ERC20 transfer to the funding sink registered in the launch record. The
+  // canister's threshold-ECDSA EOA sits as one owner on the escrow Safe —
+  // the sweep is one valid owner signature of however many the Safe needs
+  // (1-of-N escrows execute directly; M-of-N escrows use this as one
+  // approval toward stakeholder threshold — documented honest scope).
+  // 
+  // `arg`: {"launch":"<rc:launch id>","amount":"<wei decimal>"}
+  // Launch record schema (putRecord kind "launch"):
+  // {chain, escrowSafe, token, fundingSink, specHash}
+  sweepEscrow : (text) -> (text);
   // Sweep a legged parent's residual escrow back to the payer once every
   // child is terminal (paid/refunded) — or unconditionally after
   // legsDeadlineNs so a straggler leg can't hold the remainder hostage.

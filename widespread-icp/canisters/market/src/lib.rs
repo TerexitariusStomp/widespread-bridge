@@ -31,6 +31,7 @@ mod bridge;
 mod evidence;
 mod mining;
 mod evm;
+mod safetx;
 mod hats;
 mod identity;
 mod coordinator;
@@ -2644,6 +2645,73 @@ async fn evmMint(chainId: String, adapter: String, to: String,
     };
     jret(evm_send(&chainId, &adapter, &format!("0x{}", identity::hex_encode(&data)),
         None, None, None).await.expect("mint failed"))
+}
+
+
+// ---- D8 escrow-sweep rail ----
+
+/// Sweep accrued objective-escrow funds into the registered work-funding
+/// sink. The mandate is mechanical, not trusted: the only transaction this
+/// method will ever sign is a Safe execTransaction whose inner call is an
+/// ERC20 transfer to the funding sink registered in the launch record. The
+/// canister's threshold-ECDSA EOA sits as one owner on the escrow Safe —
+/// the sweep is one valid owner signature of however many the Safe needs
+/// (1-of-N escrows execute directly; M-of-N escrows use this as one
+/// approval toward stakeholder threshold — documented honest scope).
+///
+/// `arg`: {"launch":"<rc:launch id>","amount":"<wei decimal>"}
+/// Launch record schema (putRecord kind "launch"):
+///   {chain, escrowSafe, token, fundingSink, specHash}
+#[update]
+async fn sweepEscrow(arg: String) -> String {
+    assert!(is_controller(&ic_cdk::api::msg_caller()),
+        "controller-gated at this tier — keeper permissionlessness is the roadmap note in D8");
+    let a = jval(Some(arg)).expect("bad arg json");
+    let launch_id = vs(&a, "launch").expect("launch id required").to_string();
+    let amount: u128 = vs(&a, "amount").expect("amount required")
+        .parse().expect("amount must be decimal wei");
+    let rec = MARKETS.with(|m| map_get(&m.borrow(), "rc:launch:", &launch_id))
+        .expect("launch not registered — putRecord kind launch first");
+    let chain = vs(&rec, "chain").expect("launch record needs chain").to_string();
+    let safe_s = vs(&rec, "escrowSafe").expect("launch record needs escrowSafe").to_string();
+    let token_s = vs(&rec, "token").expect("launch record needs token").to_string();
+    let sink_s = vs(&rec, "fundingSink").expect("launch record needs fundingSink").to_string();
+
+    let ch = get_chain(&chain).expect("chain not registered");
+    let rpcs: Vec<String> = ch.get("rpcSources")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    assert!(!rpcs.is_empty(), "chain has no RPC sources");
+    let evm_chain_id: u64 = vs(&ch, "evmChainId")
+        .and_then(|s| s.parse().ok()).expect("not an EVM chain");
+
+    let safe = safetx::hex20(&safe_s).expect("bad safe address");
+    let token = safetx::hex20(&token_s).expect("bad token address");
+    let sink = safetx::hex20(&sink_s).expect("bad sink address");
+
+    // read the Safe nonce — replay protection is the Safe's, we just follow it
+    let nonce_data = evm::selector("nonce()");
+    let nonce_b = evm::call_view(&rpcs[0], &safe_s, &nonce_data).await.expect("nonce read failed");
+    let nonce = if nonce_b.len() >= 32 {
+        u64::from_be_bytes(nonce_b[24..32].try_into().unwrap())
+    } else { 0 };
+
+    // the inner call: ERC20 transfer to the REGISTERED sink — nothing else
+    // can ever be signed here, the mandate is structural
+    let inner = safetx::encode_transfer(&sink, amount);
+    let tx_hash = safetx::safe_tx_hash(evm_chain_id, &safe, &token, 0, &inner, nonce);
+    let sig = evm::sign_hash(&tx_hash, evm::DEFAULT_KEY).await.expect("signing failed");
+    let exec = safetx::encode_exec_transaction(&token, 0, &inner, &sig);
+    let res = evm_send(&chain, &safe_s,
+        &format!("0x{}", identity::hex_encode(&exec)), None, Some(300_000), None)
+        .await.expect("sweep broadcast failed");
+
+    let out = json!({
+        "swept": amount.to_string(), "launch": launch_id,
+        "chain": chain, "safe": safe_s, "sink": sink_s,
+        "safeNonce": nonce, "tx": res.get("txHash").cloned(),
+    });
+    events_append("escrow_sweep", &out).await;
+    jret(out)
 }
 
 // ---- canister-native bridge (burn-and-mint, canister = validator set) ----
