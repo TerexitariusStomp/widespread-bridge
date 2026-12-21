@@ -547,6 +547,7 @@ fn tick_all() {
         tick_health(&id);
     }
     tick_horizon();
+    drain_evmout_tick();
     refresh_snapshots();
     tick_settles();
     maybe_close_mining_epoch();
@@ -5653,6 +5654,93 @@ fn capacityIndex() -> String {
         "human_flourishing": flourishing}))
 }
 
+/// Outbound EVM resolution queue — tick_horizon is synchronous, but
+/// tECDSA signing + HTTPS outcalls are async, so resolutions queue here
+/// and drain through spawned tasks (same pattern as mining epochs).
+fn evmout_push(entry: &Value) {
+    let mut mt = meta_get();
+    let mut q: Vec<Value> = mt.get("evmout")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    q.push(entry.clone());
+    mt.as_object_mut().unwrap().insert("evmout".into(), json!(q));
+    meta_set(&mt);
+}
+
+fn evmout_pop() -> Option<Value> {
+    let mut mt = meta_get();
+    let mut q: Vec<Value> = mt.get("evmout")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    if q.is_empty() { return None; }
+    let head = q.remove(0);
+    mt.as_object_mut().unwrap().insert("evmout".into(), json!(q));
+    meta_set(&mt);
+    Some(head)
+}
+
+/// encode resolve(bytes32,bool) — contribnet ConvictionStaking oracle seat
+fn encode_evm_resolve(market_id_hex: &str, pass: bool) -> Option<Vec<u8>> {
+    let mid = identity::hex_decode(market_id_hex)?;
+    if mid.len() != 32 { return None; }
+    let mut data = evm::selector("resolve(bytes32,bool)").to_vec();
+    data.extend_from_slice(&mid);
+    data.extend_from_slice(&evm::pad32(&[if pass { 1u8 } else { 0u8 }]));
+    Some(data)
+}
+
+fn drain_evmout_tick() {
+    // bounded batch per tick — each send is a spawned async task that
+    // re-queues on failure (8-attempt cap, then dead-lettered as a record
+    // so operators see stranded resolutions rather than silent loss).
+    for _ in 0..2 {
+        let Some(entry) = evmout_pop() else { return; };
+        let attempts = entry.get("attempts").and_then(|a| a.as_u64()).unwrap_or(0);
+        let chain = vs(&entry, "chain").unwrap_or("").to_string();
+        let contract = vs(&entry, "contract").unwrap_or("").to_string();
+        let mid_hex = vs(&entry, "marketIdHex").unwrap_or("").to_string();
+        let pass = entry.get("pass").and_then(|p| p.as_bool()).unwrap_or(false);
+        let Some(data) = encode_evm_resolve(&mid_hex, pass) else {
+            evmout_deadletter(&entry, "bad resolve encoding");
+            continue;
+        };
+        let data_hex = identity::hex_encode(&data);
+        ic_cdk::futures::spawn_017_compat(async move {
+            match evm_send(&chain, &contract, &data_hex, None, Some(200_000), None).await {
+                Ok(res) => {
+                    let tx = json!({"chain": chain, "contract": contract,
+                        "marketIdHex": mid_hex, "pass": pass,
+                        "txHash": res.get("txHash").cloned(),
+                        "canisterMarketId": entry.get("canisterMarketId").cloned()});
+                    events_append("evm_resolve", &tx).await;
+                }
+                Err(e) => {
+                    let mut retry = entry.clone();
+                    retry.as_object_mut().unwrap()
+                        .insert("attempts".into(), json!(attempts + 1));
+                    if attempts + 1 >= 8 {
+                        evmout_deadletter(&retry, &e);
+                    } else {
+                        evmout_push(&retry);
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn evmout_deadletter(entry: &Value, reason: &str) {
+    let mut rec = entry.clone();
+    rec.as_object_mut().unwrap().insert("deadletter".into(), json!(reason));
+    rec.as_object_mut().unwrap().insert("atNs".into(), json!(time().to_string()));
+    let id = format!("evmout-dead-{}", time());
+    MARKETS.with(|m| map_set(&mut m.borrow_mut(), "rc:evmout-dead:", &id, &rec));
+    let mut mt = meta_get();
+    let mut ids: Vec<String> = mt.get("rc:evmout-dead")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    if !ids.contains(&id) { ids.push(id.clone()); }
+    mt.as_object_mut().unwrap().insert("rc:evmout-dead".into(), json!(ids));
+    meta_set(&mt);
+}
+
 fn tick_horizon() {
     let now = time();
     let mut mt = meta_get();
@@ -5679,6 +5767,22 @@ fn tick_horizon() {
                             "minDelta": min, "baseline": base,
                             "resolvedNs": now.to_string()}));
                         put_market(mid, &m);
+                        // EVM conviction wiring: spec.futarchy.evmResolution
+                        // {chain, contract, marketIdHex} mirrors this outcome
+                        // into the on-chain ConvictionStaking oracle seat —
+                        // the canister's tECDSA EOA IS the seat, so resolution
+                        // execution carries no human operator trust.
+                        if let Some(target) = market_futarchy(&m)
+                            .and_then(|f| f.get("evmResolution").cloned()) {
+                            evmout_push(&json!({
+                                "chain": target.get("chain").cloned().unwrap_or(json!("")),
+                                "contract": target.get("contract").cloned().unwrap_or(json!("")),
+                                "marketIdHex": target.get("marketIdHex").cloned().unwrap_or(json!("")),
+                                "pass": measured >= min,
+                                "canisterMarketId": mid,
+                                "attempts": 0,
+                            }));
+                        }
                     }
                 }
                 continue;
@@ -8383,6 +8487,21 @@ ic_cdk::export_candid!();
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn encode_resolve_matches_evm_abi() {
+        // resolve(bytes32,bool) — selector verified against cast sig
+        let mid = "aa".repeat(32);
+        let data = super::encode_evm_resolve(&mid, true).unwrap();
+        assert_eq!(&data[0..4], &[0xa8, 0x6f, 0x9d, 0x9e]);
+        assert_eq!(data.len(), 4 + 64);
+        assert_eq!(&data[4..36], &[0xaa; 32]);
+        assert_eq!(data[67], 1); // bool true in the low byte
+        let no = super::encode_evm_resolve(&mid, false).unwrap();
+        assert_eq!(no[67], 0);
+        // bad-length ids refuse rather than mis-encoding
+        assert!(super::encode_evm_resolve("aabb", true).is_none());
+    }
+
     #[test]
     fn write_candid() {
         let did = super::__export_service();

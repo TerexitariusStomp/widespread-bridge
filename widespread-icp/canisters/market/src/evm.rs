@@ -149,11 +149,11 @@ pub fn signed_payload(t: &Tx1559, sig: &[u8; 64], y_parity: u8) -> Vec<u8> {
 
 // ---- ABI call encoders (4-byte selector + 32B padded args) ----
 
-fn selector(sig: &str) -> [u8; 4] {
+pub fn selector(sig: &str) -> [u8; 4] {
     let h = keccak256(sig.as_bytes());
     [h[0], h[1], h[2], h[3]]
 }
-fn pad32(v: &[u8]) -> Vec<u8> {
+pub fn pad32(v: &[u8]) -> Vec<u8> {
     let mut o = vec![0u8; 32 - v.len()]; o.extend_from_slice(v); o
 }
 fn u256_raw(v: u128) -> Vec<u8> {
