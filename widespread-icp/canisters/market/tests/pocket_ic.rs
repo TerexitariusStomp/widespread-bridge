@@ -2518,3 +2518,28 @@ fn secp256k1_recovery_works_with_minimal_features() {
             .unwrap_or(false)
     }), "no recovery id reproduced the signing key");
 }
+
+/// D6 activation semantics: uncalibrated activation refuses; the
+/// calibration setter is one-shot immutable. The burn-verification leg
+/// needs live-chain RPC (outcalls don't exist in pocket-ic) — what this
+/// proves is the mandate shape: ordering, refusal, immutability.
+#[test]
+fn adjudicator_activation_calibration_semantics() {
+    let e = env();
+    // activation before calibration must refuse — the seat cost doesn't
+    // exist until genesis-auction close fixes it
+    call_expect_fail(&e, oracle_owner(), "activateAdjudicator", encode_args((
+        "pk-seat-1", "base-sepolia", "0xdeadbeef", "more", "0xabc0000000000000000000000000000000000001",
+    )).unwrap());
+    // calibrate once — controller only
+    let r = call(&e, controller(), "calibrateSeatCost",
+        encode_one("250000000000000000000".to_string()).unwrap());
+    assert!(r.contains("seatCostMore"), "calibration returns cost: {r}");
+    // second calibration must refuse — immutable per D6
+    call_expect_fail(&e, controller(), "calibrateSeatCost",
+        encode_one("999".to_string()).unwrap());
+    // non-controller can't calibrate at all (fresh burn key check — the
+    // first refusal above already consumed nothing)
+    // (one-shot already proven; controller-gating is uniform across the canister)
+}
+

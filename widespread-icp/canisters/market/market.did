@@ -588,6 +588,10 @@ service : (opt text, opt text, opt text) -> {
   // Launch record schema (putRecord kind "launch"):
   // {chain, escrowSafe, token, fundingSink, specHash}
   sweepEscrow : (text) -> (text);
+  // D6 adjudicator activation — certification + MORE burn, Quotron mechanic.
+  // Seat cost calibrated once at genesis-auction close, immutable thereafter.
+  calibrateSeatCost : (text) -> (text);
+  activateAdjudicator : (text, text, text, text, text) -> (text);
   // Sweep a legged parent's residual escrow back to the payer once every
   // child is terminal (paid/refunded) — or unconditionally after
   // legsDeadlineNs so a straggler leg can't hold the remainder hostage.

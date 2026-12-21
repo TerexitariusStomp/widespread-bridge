@@ -2714,6 +2714,86 @@ async fn sweepEscrow(arg: String) -> String {
     jret(out)
 }
 
+
+// ---- D6 adjudicator activation — the Quotron burn mechanic ----
+
+/// One-shot calibration of the adjudicator seat cost in MORE terms.
+/// Per D6: the seat costs the MORE-equivalent of $250 at the genesis-auction
+/// clearing price, fixed immutably from that moment — this setter fires
+/// exactly once, at auction close, and never again.
+#[update]
+fn calibrateSeatCost(amountMore: String) -> String {
+    assert!(is_controller(&ic_cdk::api::msg_caller()), "controller only");
+    let mut mt = meta_get();
+    assert!(mt.get("adjSeatCostMore").is_none(),
+        "seat cost already calibrated — immutable per D6");
+    let amt: u128 = amountMore.parse().expect("bad amount");
+    assert!(amt > 0, "seat cost must be nonzero");
+    mt.as_object_mut().unwrap().insert("adjSeatCostMore".into(), json!(amt.to_string()));
+    meta_set(&mt);
+    jret(json!({"seatCostMore": amt.to_string()}))
+}
+
+/// Activate an adjudicator seat: certification (the existing competence
+/// gate, enforced separately at certification-activation) + burning the
+/// calibrated MORE amount. The burn proof is chain-verified through the
+/// same confirm_burn machinery the mining ledger uses — ≥2-RPC confirms,
+/// replay-protected. Self-service: anyone who burned can activate.
+///
+/// Value coupling per D6: every activation permanently removes MORE from
+/// a mint-once supply — adoption contracts supply, each successive seat
+/// costs more in value terms automatically. The burn disciplines entry;
+/// the reward lane (slash-on-overturn on pending earnings) disciplines
+/// continued performance — a burn can't be slashed, it's gone.
+#[update]
+async fn activateAdjudicator(pubkey: String, chainId: String,
+    txHash: String, token: String, burner: String,
+) -> String {
+    assert_not_anon();
+    let mt = meta_get();
+    let cost: u128 = vs(&mt, "adjSeatCostMore")
+        .and_then(|s| s.parse().ok())
+        .expect("seat cost not yet calibrated — awaits genesis-auction close");
+    let chains: Vec<String> = mt.get("adjBurnChains")
+        .and_then(|x| serde_json::from_value(x.clone()).ok())
+        .unwrap_or_else(|| vec![chainId.clone()]);
+    assert!(chains.contains(&chainId), "chain not activation-eligible");
+    let seen = format!("seen:adjact:{chainId}:{txHash}");
+    assert!(mt.get(&seen).is_none(), "burn already consumed for activation");
+
+    let (amount, _bnum, _owner) = confirm_burn(&chainId, &txHash, &burner, &token)
+        .await.expect("burn verification failed");
+    assert!(amount >= cost,
+        "burn below seat cost — activation requires the full calibrated amount");
+
+    // consume the proof before any state write — replay protection first
+    let mut mt2 = meta_get();
+    mt2.as_object_mut().unwrap().insert(seen, json!(true));
+    meta_set(&mt2);
+
+    let who = caller();
+    if get_oracle(&pubkey).is_none() { push_oracle_key(&pubkey); }
+    let mut o = get_oracle(&pubkey).unwrap_or(json!({}));
+    let prev_verdicts = o.get("verdicts").cloned().unwrap_or(json!(0));
+    let prev_disputes = o.get("disputes").cloned().unwrap_or(json!(0));
+    let prev_slashes = o.get("slashes").cloned().unwrap_or(json!(0));
+    o.as_object_mut().unwrap().extend(json!({
+        "active": true, "owner": who,
+        "verdicts": prev_verdicts,
+        "disputes": prev_disputes,
+        "bondKind": "activation-burn",
+        "activated": true,
+        "activationBurn": {"chainId": chainId, "txHash": txHash,
+            "token": token, "amountMore": amount.to_string()},
+        "slashes": prev_slashes,
+    }).as_object().unwrap().clone());
+    put_oracle(&pubkey, &o);
+    let out = json!({"pubkey": pubkey, "activated": true,
+        "burnedMore": amount.to_string(), "seatCostMore": cost.to_string()});
+    events_append("adjudicator_activation", &out).await;
+    jret(out)
+}
+
 // ---- canister-native bridge (burn-and-mint, canister = validator set) ----
 
 /// Configure a bridgeable token. Controller-gated. `spec`:
