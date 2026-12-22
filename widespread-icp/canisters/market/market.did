@@ -584,6 +584,10 @@ service : (opt text, opt text, opt text) -> {
   seedMarket : (text, text, opt text) -> (text);
   setArbitrator : (text) -> (bool);
   setChainKeyName : (text) -> (bool);
+  // Controller-gated rpc-source refresh: chains gain/lose public endpoints
+  // over time, and the >=2-source detection rule depends on independent
+  // sources being registered. Replaces the rpcSources array wholesale.
+  setChainRpcs : (text, text) -> (bool);
   setEventsCanister : (text) -> (bool);
   setFeeSink : (text) -> (text);
   // Hat wearer (or a controller) updates stance — the worker has wearers

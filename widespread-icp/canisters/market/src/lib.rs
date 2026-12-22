@@ -8371,6 +8371,21 @@ fn ratifyChain(chainId: String) -> bool {
     true
 }
 
+/// Controller-gated rpc-source refresh: chains gain/lose public endpoints
+/// over time, and the >=2-source detection rule depends on independent
+/// sources being registered. Replaces the rpcSources array wholesale.
+#[update]
+fn setChainRpcs(chainId: String, rpcs: String) -> bool {
+    assert!(is_controller(&ic_cdk::api::msg_caller()), "only a controller");
+    let mut c = get_chain(&chainId).expect("chain not registered");
+    let list: Vec<String> = serde_json::from_str(&rpcs).expect("rpcs must be a JSON array of strings");
+    assert!(!list.is_empty(), "at least one rpc source required");
+    assert!(list.iter().all(|u| u.starts_with("https://")), "rpc sources must be https");
+    set(&mut c, "rpcSources", json!(list));
+    put_chain(&chainId, &c);
+    true
+}
+
 #[update]
 fn suspendChain(chainId: String) -> bool {
     assert!(is_controller(&ic_cdk::api::msg_caller()), "only a controller");
