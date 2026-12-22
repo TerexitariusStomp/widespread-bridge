@@ -68,12 +68,30 @@ fn canon_json(v: &Value, out: &mut Vec<u8>) {
 pub fn transform_http(mut args: TransformArgs) -> HttpRequestResult {
     let mut response = args.response;
     if let Ok(v) = serde_json::from_slice::<Value>(&response.body) {
+        let method = String::from_utf8_lossy(&args.context).to_string();
+        let v = if method == "eth_sendRawTransaction" {
+            normalize_broadcast(v)
+        } else { v };
         let mut canon = Vec::with_capacity(response.body.len());
         canon_json(&v, &mut canon);
         response.body = canon;
     }
     response.headers = vec![];
     response
+}
+
+/// Broadcast normalization — see transform_http. Any duplicate-race error
+/// text becomes the canonical marker `{"result":"0xDUP"}`; genuine accepts
+/// pass through untouched. The marker is deliberately not a valid tx hash
+/// so no caller can confuse it for one.
+fn normalize_broadcast(v: Value) -> Value {
+    if v.get("result").and_then(|r| r.as_str()).is_some() { return v; }
+    let msg = v.get("error").and_then(|e| e.get("message"))
+        .and_then(|m| m.as_str()).unwrap_or("").to_lowercase();
+    let dup = ["already known", "already imported", "nonce too low",
+        "replacement transaction", "transaction already", "known transaction"]
+        .iter().any(|p| msg.contains(p));
+    if dup { json!({"result": "0xDUP"}) } else { v }
 }
 
 /// regnet-eval defaults — the AK Genesis criteria, overridable via
@@ -260,6 +278,7 @@ pub fn flourishing_legs(subject: &Value) -> Value {
 }
 
 pub async fn post_json(url: &str, body: Value) -> Result<Value, String> {
+    let method = body.get("method").and_then(|m| m.as_str()).unwrap_or("").to_string();
     let args = HttpRequestArgs {
         url: url.to_string(),
         max_response_bytes: Some(64 * 1024),
@@ -267,7 +286,8 @@ pub async fn post_json(url: &str, body: Value) -> Result<Value, String> {
         headers: vec![HttpHeader {
             name: "content-type".into(), value: "application/json".into() }],
         body: Some(serde_json::to_vec(&body).unwrap()),
-        transform: Some(transform_context_from_query("transformOutcall".into(), vec![])),
+        transform: Some(transform_context_from_query(
+            "transformOutcall".into(), method.into_bytes())),
     };
     let res = http_request(&args).await.map_err(|e| format!("{e:?}"))?;
     serde_json::from_slice(&res.body).map_err(|e| format!("bad json: {e}"))

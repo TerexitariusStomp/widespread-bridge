@@ -203,9 +203,15 @@ pub async fn sign_and_send(rpc_url: &str, key_name: &str, from_pk: &[u8],
     let raw_hex = format!("0x{}", hex_encode(&raw));
     let res = crate::evalauto::post_json(rpc_url, rpc_body("eth_sendRawTransaction",
         json!([raw_hex]))).await?;
-    let hash = res.get("result").and_then(|r| r.as_str())
-        .ok_or_else(|| format!("sendRaw: {}", res))?;
-    Ok((hash.to_string(), raw_hex))
+    // the tx hash is keccak of the raw signed payload — no RPC needed, and
+    // correct whether the node accepted or a sibling replica's duplicate
+    // broadcast primed the mempool first (the 0xDUP normalization marker).
+    let local_hash = format!("0x{}", crate::identity::hex_encode(&keccak256(&raw)));
+    match res.get("result").and_then(|r| r.as_str()) {
+        Some(h) if h == "0xDUP" => Ok((local_hash, raw_hex)),
+        Some(h) => Ok((h.to_string(), raw_hex)),
+        None => Err(format!("sendRaw: {}", res)),
+    }
 }
 
 /// Fetch nonce (pending), gas price, and estimate gas via one source.
