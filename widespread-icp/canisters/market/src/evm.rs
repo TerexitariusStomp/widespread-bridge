@@ -77,10 +77,10 @@ fn rlp_bytes(b: &[u8], out: &mut Vec<u8>) {
     if b.len() <= 55 {
         out.push(0x80 + b.len() as u8);
     } else {
-        let l = b.len().to_be_bytes();
-        let lb = l.iter().skip_while(|x| **x == 0).count();
-        out.push(0xb7 + (8 - lb) as u8);
-        out.extend_from_slice(&l[8 - lb..]);
+        let l = (b.len() as u64).to_be_bytes();
+        let sig = l.iter().skip_while(|x| **x == 0).count();
+        out.push(0xb7 + sig as u8);
+        out.extend_from_slice(&l[8 - sig..]);
         out.extend_from_slice(b);
         return;
     }
@@ -97,10 +97,10 @@ fn rlp_list(items: &[Vec<u8>], out: &mut Vec<u8>) {
     if payload <= 55 {
         out.push(0xc0 + payload as u8);
     } else {
-        let l = payload.to_be_bytes();
-        let lb = l.iter().skip_while(|x| **x == 0).count();
-        out.push(0xf7 + (8 - lb) as u8);
-        out.extend_from_slice(&l[8 - lb..]);
+        let l = (payload as u64).to_be_bytes();
+        let sig = l.iter().skip_while(|x| **x == 0).count();
+        out.push(0xf7 + sig as u8);
+        out.extend_from_slice(&l[8 - sig..]);
     }
     for i in items { out.extend_from_slice(i); }
 }
@@ -280,6 +280,33 @@ mod tests {
         let mut o = Vec::new(); rlp_uint(1024, &mut o);
         assert_eq!(o, vec![0x82, 0x04, 0x00]);
         let mut o = Vec::new(); rlp_uint(0, &mut o); assert_eq!(o, vec![0x80]);
+    }
+
+    #[test]
+    fn rlp_long_form_vector() {
+        // rlp of a 56-byte blob: 0xb8 0x38 then the bytes — the short
+        // form caps at 55, so this exercises the length-of-length path
+        // that mainnet decoding depends on (found broken 2026-12-31:
+        // leading zeros in the length made nodes reject the raw tx).
+        let blob = vec![0xaau8; 56];
+        let mut o = Vec::new(); rlp_bytes(&blob, &mut o);
+        assert_eq!(o[0], 0xb8);
+        assert_eq!(o[1], 56);
+        assert_eq!(o.len(), 2 + 56);
+        assert!(o[2..].iter().all(|b| *b == 0xaa));
+        // rlp of a 1024-byte blob: two-byte length 0x0400
+        let big = vec![0xbbu8; 1024];
+        let mut o = Vec::new(); rlp_bytes(&big, &mut o);
+        assert_eq!(o[0], 0xb9);
+        assert_eq!(o[1], 0x04);
+        assert_eq!(o[2], 0x00);
+        assert_eq!(o.len(), 3 + 1024);
+        // long list form: 100 zero-length items → payload 100 bytes
+        let items: Vec<Vec<u8>> = (0..100).map(|_| vec![0x80u8]).collect();
+        let mut o = Vec::new(); rlp_list(&items, &mut o);
+        assert_eq!(o[0], 0xf8);
+        assert_eq!(o[1], 100);
+        assert_eq!(o.len(), 2 + 100);
     }
 
     #[test]

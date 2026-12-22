@@ -1,13 +1,51 @@
+// # HTTP Header.
+// 
+// Represents a HTTP header.
+// 
+// See [`HttpRequestArgs::headers`] and [`HttpRequestResult::headers`].
+type HttpHeader = record {
+  // Value of the header.
+  value : text;
+  // Name of the header.
+  name : text;
+};
 type HttpRequest = record {
   url : text;
   method : text;
   body : blob;
   headers : vec record { text; text };
 };
+// # HTTP Request Result
+// 
+// Result type of [`http_request`](https://internetcomputer.org/docs/current/references/ic-interface-spec/#ic-http_request).
+type HttpRequestResult = record {
+  // The response status (e.g. 200, 404).
+  status : nat;
+  // The response’s body.
+  body : blob;
+  // List of HTTP response headers and their corresponding values.
+  headers : vec HttpHeader;
+};
 type HttpResponse = record {
   body : blob;
   headers : vec record { text; text };
   status_code : nat16;
+};
+// # Transform Args.
+// 
+// ```text
+// record {
+// response : http_response;
+// context : blob;
+// }
+// ```
+// 
+// See [`TransformContext`].
+type TransformArgs = record {
+  // Context for response transformation
+  context : blob;
+  // Raw response from remote service, to be transformed
+  response : HttpRequestResult;
 };
 service : (opt text, opt text, opt text) -> {
   // Activate an adjudicator seat: certification (the existing competence
@@ -629,6 +667,10 @@ service : (opt text, opt text, opt text) -> {
   // Children keep their own books; only the parent's residual moves.
   sweepParent : (text) -> (text);
   tickHealth : (text) -> (text);
+  // The canonicalizing transform every HTTPS outcall in this canister uses.
+  // Consensus requires byte-identical responses; providers diverge in JSON
+  // field order, whitespace, and headers. See evalauto::transform_http.
+  transformOutcall : (TransformArgs) -> (HttpRequestResult) query;
   validateJudgeCertificate : (text, text) -> (text) query;
   // Read-only burn verification for the AK claim lane: the same ≥2-source
   // agreement + emitter check + finality mineBurn enforces, but verifies

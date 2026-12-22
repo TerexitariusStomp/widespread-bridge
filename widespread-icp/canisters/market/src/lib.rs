@@ -2546,7 +2546,7 @@ async fn fetch_text(url: &str) -> Result<String, String> {
         method: HttpMethod::GET,
         headers: vec![HttpHeader { name: "accept".into(),
             value: "text/plain,text/html,application/json".into() }],
-        body: None, transform: None,
+        body: None, transform: Some(ic_cdk::management_canister::transform_context_from_query("transformOutcall".into(), vec![])),
     }).await.map_err(|e| format!("{e:?}"))?;
     String::from_utf8(res.body).map_err(|e| format!("bad utf8: {e}"))
 }
@@ -2561,7 +2561,7 @@ async fn fetch_diff(url: &str) -> Result<String, String> {
         method: HttpMethod::GET,
         headers: vec![HttpHeader { name: "accept".into(),
             value: "text/plain".into() }],
-        body: None, transform: None,
+        body: None, transform: Some(ic_cdk::management_canister::transform_context_from_query("transformOutcall".into(), vec![])),
     }).await.map_err(|e| format!("{e:?}"))?;
     String::from_utf8(res.body).map_err(|e| format!("bad utf8: {e}"))
 }
@@ -2724,6 +2724,15 @@ async fn sweepEscrow(arg: String) -> String {
 // the same chain-key rail as the sweep machinery. Policy here is the
 // narrow stage-1 shape: tokens are quoted only when governance configures
 // them, WETH legs carry the fixed configured margin.
+
+/// The canonicalizing transform every HTTPS outcall in this canister uses.
+/// Consensus requires byte-identical responses; providers diverge in JSON
+/// field order, whitespace, and headers. See evalauto::transform_http.
+#[query]
+fn transformOutcall(args: ic_cdk::management_canister::TransformArgs)
+    -> ic_cdk::management_canister::HttpRequestResult {
+    evalauto::transform_http(args)
+}
 
 /// Configure a gasless payment token: `gaslessConfigure(chain, token, marginBps)`.
 /// Controller-gated — this is the accept-list governance seat mirroring the

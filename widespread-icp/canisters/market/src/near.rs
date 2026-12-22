@@ -98,7 +98,7 @@ async fn rpc(rpc_url: &str, body: Value) -> Result<Value, String> {
         headers: vec![HttpHeader {
             name: "content-type".into(), value: "application/json".into() }],
         body: Some(serde_json::to_vec(&body).unwrap()),
-        transform: None,
+        transform: Some(ic_cdk::management_canister::transform_context_from_query("transformOutcall".into(), vec![])),
     };
     let res = http_request(&args).await.map_err(|e| format!("{e:?}"))?;
     serde_json::from_slice(&res.body).map_err(|e| format!("bad rpc json: {e}"))

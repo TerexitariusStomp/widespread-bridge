@@ -12,9 +12,69 @@
 // the observed value.
 
 use ic_cdk::management_canister::{
-    http_request, HttpHeader, HttpMethod, HttpRequestArgs,
+    http_request, transform_context_from_query, HttpHeader, HttpMethod,
+    HttpRequestArgs, TransformArgs, HttpRequestResult,
 };
 use serde_json::{json, Value};
+
+/// Canonical JSON encoder — key-sorted, whitespace-free, recursive. HTTPS
+/// outcall consensus requires byte-identical responses across replicas, but
+/// JSON-RPC providers return semantically identical bytes in different
+/// field orders (observed live: sepolia.base.org emits id-before-result,
+/// publicnode result-before-id), and edge nodes vary whitespace. Without
+/// canonicalization every replica hashes a different response and consensus
+/// fails unconditionally — found the hard way on mainnet 2026-12-31, when
+/// the first gaslessSubmit diverged across all 13 replicas.
+fn canon_json(v: &Value, out: &mut Vec<u8>) {
+    match v {
+        Value::Null => out.extend_from_slice(b"null"),
+        Value::Bool(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
+        Value::Number(n) => out.extend_from_slice(n.to_string().as_bytes()),
+        Value::String(s) => out.extend_from_slice(serde_json::to_string(s).unwrap().as_bytes()),
+        Value::Array(a) => {
+            out.push(b'[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 { out.push(b','); }
+                canon_json(x, out);
+            }
+            out.push(b']');
+        }
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            out.push(b'{');
+            for (i, k) in keys.iter().enumerate() {
+                if i > 0 { out.push(b','); }
+                out.extend_from_slice(serde_json::to_string(k).unwrap().as_bytes());
+                out.push(b':');
+                canon_json(&m[*k], out);
+            }
+            out.push(b'}');
+        }
+    }
+}
+
+/// The transform every outcall in this canister uses: parse the body as
+/// JSON, re-encode canonically, strip headers. Unparseable bodies pass
+/// through trimmed — consensus on garbage is still consensus, and the
+/// caller's own parse error surfaces identically everywhere.
+///
+/// HONEST SCOPE: canonicalization fixes encoding nondeterminism, not value
+/// volatility — eth_gasPrice on a busy chain can still diverge because the
+/// VALUE moves between replica executions. On the low-traffic chains this
+/// rail serves, base fees sit constant for long stretches and consensus
+/// converges; a busier future chain may need value-pinning (configured
+/// fee ceilings) instead of live reads — documented, not built.
+pub fn transform_http(mut args: TransformArgs) -> HttpRequestResult {
+    let mut response = args.response;
+    if let Ok(v) = serde_json::from_slice::<Value>(&response.body) {
+        let mut canon = Vec::with_capacity(response.body.len());
+        canon_json(&v, &mut canon);
+        response.body = canon;
+    }
+    response.headers = vec![];
+    response
+}
 
 /// regnet-eval defaults — the AK Genesis criteria, overridable via
 /// subject.params.
@@ -207,7 +267,7 @@ pub async fn post_json(url: &str, body: Value) -> Result<Value, String> {
         headers: vec![HttpHeader {
             name: "content-type".into(), value: "application/json".into() }],
         body: Some(serde_json::to_vec(&body).unwrap()),
-        transform: None,
+        transform: Some(transform_context_from_query("transformOutcall".into(), vec![])),
     };
     let res = http_request(&args).await.map_err(|e| format!("{e:?}"))?;
     serde_json::from_slice(&res.body).map_err(|e| format!("bad json: {e}"))
@@ -221,7 +281,7 @@ pub async fn get_json(url: &str) -> Result<Value, String> {
         headers: vec![HttpHeader {
             name: "accept".into(), value: "application/json".into() }],
         body: None,
-        transform: None,
+        transform: Some(transform_context_from_query("transformOutcall".into(), vec![])),
     };
     let res = http_request(&args).await.map_err(|e| format!("{e:?}"))?;
     serde_json::from_slice(&res.body).map_err(|e| format!("bad json: {e}"))
