@@ -32,6 +32,7 @@ mod evidence;
 mod mining;
 mod evm;
 mod safetx;
+mod gasless;
 mod hats;
 mod identity;
 mod coordinator;
@@ -105,6 +106,8 @@ thread_local! {
         RefCell::new(Map_::init(MM.with(|m| m.borrow().get(MemoryId::new(7)))));
     static WASMS: RefCell<Map_> =
         RefCell::new(Map_::init(MM.with(|m| m.borrow().get(MemoryId::new(8)))));
+    static GASLESS: RefCell<Map_> =
+        RefCell::new(Map_::init(MM.with(|m| m.borrow().get(MemoryId::new(9)))));
     static CERT_TREE: RefCell<HttpCertificationTree> =
         RefCell::new(HttpCertificationTree::default());
 }
@@ -2713,6 +2716,168 @@ async fn sweepEscrow(arg: String) -> String {
     events_append("escrow_sweep", &out).await;
     jret(out)
 }
+// ---------- gasless rail: the canister as bundler + oracle seat ----------
+//
+// The funding design (contribnet docs/GASLESS-FUNDING-DESIGN.md) makes the
+// canister the oracle seat of ContribPaymaster: it signs EIP-712 TokenPrice
+// quotes with the margin embedded, and it bundles+submits userOps through
+// the same chain-key rail as the sweep machinery. Policy here is the
+// narrow stage-1 shape: tokens are quoted only when governance configures
+// them, WETH legs carry the fixed configured margin.
+
+/// Configure a gasless payment token: `gaslessConfigure(chain, token, marginBps)`.
+/// Controller-gated — this is the accept-list governance seat mirroring the
+/// on-chain listToken floor map.
+#[update]
+fn gaslessConfigure(chainId: String, token: String, marginBps: u64) -> String {
+    assert!(is_controller(&ic_cdk::api::msg_caller()), "controller only");
+    assert!(marginBps <= 10_000, "margin over 100% is never sane");
+    let key = format!("{chainId}:{}", token.to_lowercase());
+    GASLESS.with(|g| g.borrow_mut().insert(
+        mkey("gl:", &key), serde_json::to_vec(&json!({
+            "chain": chainId, "token": token, "marginBps": marginBps,
+        })).unwrap()));
+    jret(json!({"configured": key, "marginBps": marginBps}))
+}
+
+fn gasless_cfg(chain: &str, token: &str) -> Option<Value> {
+    let key = format!("{chain}:{}", token.to_lowercase());
+    GASLESS.with(|g| g.borrow().get(&mkey("gl:", &key)))
+        .and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+/// Sign a TokenPrice quote for a userOp. The rate for a 1:1-pegged token
+/// (WETH) is (1 + margin) scaled by 1e18; token-priced quotes land with the
+/// pool-reading price rail as a follow-up and are refused until then.
+/// Returns the full paymasterData tail ready to embed in a userOp.
+#[update]
+async fn gaslessQuote(chainId: String, paymaster: String, token: String,
+    validUntil: u64, peggedOneToOne: bool, keyName: Option<String>) -> String {
+    let cfg = match gasless_cfg(&chainId, &token) {
+        Some(c) => c,
+        None => return jret(json!({"error": "token not configured for gasless"})),
+    };
+    assert!(peggedOneToOne, "non-pegged token pricing requires the oracle rail (stage 2)");
+    let margin_bps = cfg.get("marginBps").and_then(|x| x.as_u64()).unwrap_or(0);
+    // tokenPerNative = 1e18 * (1 + margin) for the pegged leg
+    let rate: u128 = 1_000_000_000_000_000_000u128 * (10_000 + margin_bps as u128) / 10_000;
+    let ch = match get_chain(&chainId) { Some(c) => c, None => return jret(json!({"error": "chain not registered"})) };
+    let evm_chain_id: u64 = match vs(&ch, "evmChainId").and_then(|s| s.parse().ok()) {
+        Some(id) => id,
+        None => return jret(json!({"error": "not an EVM chain"})),
+    };
+    let pm = match safetx::hex20(&paymaster) { Ok(p) => p, Err(e) => return jret(json!({"error": e})) };
+    let tk = match safetx::hex20(&token) { Ok(t) => t, Err(e) => return jret(json!({"error": e})) };
+    let digest = gasless::quote_digest(evm_chain_id, &pm, &tk, 0, validUntil, rate);
+    let kn = keyName.unwrap_or_else(|| evm::DEFAULT_KEY.to_string());
+    let sig = match evm::sign_hash(&digest, &kn).await {
+        Ok(s) => s,
+        Err(e) => return jret(json!({"error": format!("quote signing failed: {e}")})),
+    };
+    let pmd = gasless::encode_paymaster_data(&tk, 0, validUntil, rate, &sig);
+    jret(json!({
+        "token": token, "validAfter": 0, "validUntil": validUntil,
+        "tokenPerNative": rate.to_string(),
+        "signature": format!("0x{}", identity::hex_encode(&sig)),
+        "paymasterData": format!("0x{}", identity::hex_encode(&pmd)),
+        "marginBps": margin_bps,
+    }))
+}
+
+/// Bundle and submit userOps: encode handleOps byte-exactly, sign the
+/// bundle transaction with the chain key, broadcast. The sponsorship
+/// policy: every op must reference the configured paymaster — the canister
+/// is not a free relay for other paymasters' flows.
+#[update]
+async fn gaslessSubmit(chainId: String, entryPoint: String, paymaster: String,
+    beneficiary: String, opsJson: String) -> String {
+    let ops: Vec<Value> = match serde_json::from_str(&opsJson) {
+        Ok(v) => v,
+        Err(e) => return jret(json!({"error": format!("ops json parse: {e}")})),
+    };
+    let mut encoded_ops = Vec::new();
+    let pm_norm = paymaster.to_lowercase();
+    for (i, o) in ops.iter().enumerate() {
+        let pmd = o.get("paymasterAndData").and_then(|x| x.as_str()).unwrap_or("");
+        if pmd.len() < 42 || !pmd.to_lowercase().starts_with(&pm_norm) {
+            return jret(json!({"error": format!(
+                "op {i}: paymasterAndData does not reference the configured paymaster — refusing to relay")}));
+        }
+        let hexfield = |k: &str| -> Vec<u8> {
+            o.get(k).and_then(|x| x.as_str())
+                .and_then(|s| identity::hex_decode(s)).unwrap_or_default()
+        };
+        let sender: [u8; 20] = match o.get("sender").and_then(|x| x.as_str())
+            .and_then(|s| safetx::hex20(s).ok()) {
+            Some(s) => s,
+            None => return jret(json!({"error": format!("op {i}: bad sender")})),
+        };
+        let nonce: u128 = o.get("nonce").and_then(|x| x.as_str().map(|s| s.to_string()).or_else(|| x.as_u64().map(|n| n.to_string())))
+            .and_then(|s| s.parse().ok()).unwrap_or(0);
+        let pvg: u128 = o.get("preVerificationGas").and_then(|x| x.as_u64()).unwrap_or(210_000) as u128;
+        let agl = hexfield("accountGasLimits");
+        let gf = hexfield("gasFees");
+        if agl.len() != 32 || gf.len() != 32 {
+            return jret(json!({"error": format!("op {i}: accountGasLimits and gasFees must be 32-byte packed hex")}));
+        }
+        encoded_ops.push(gasless::UserOp {
+            sender, nonce,
+            init_code: hexfield("initCode"),
+            call_data: hexfield("callData"),
+            account_gas_limits: agl.try_into().unwrap(),
+            pre_verification_gas: pvg,
+            gas_fees: gf.try_into().unwrap(),
+            paymaster_and_data: hexfield("paymasterAndData"),
+            signature: hexfield("signature"),
+        });
+    }
+    if encoded_ops.is_empty() {
+        return jret(json!({"error": "no ops to bundle"}));
+    }
+    let benef = match safetx::hex20(&beneficiary) { Ok(b) => b, Err(e) => return jret(json!({"error": e})) };
+    let data = gasless::encode_handle_ops(&encoded_ops, &benef);
+    // gas budget: base + per-op — bundling is sized conservatively; the
+    // estimation path in tx_params refines against the live node anyway
+    match evm_send(&chainId, &entryPoint,
+        &format!("0x{}", identity::hex_encode(&data)), None, None, None).await {
+        Ok(v) => jret(v),
+        Err(e) => jret(json!({"error": e})),
+    }
+}
+
+/// Solvency read: the paymaster's EntryPoint deposit plus its unwrapped
+/// WETH float, over the configured chain's first RPC source. The solvency
+/// floor policy consumes this off-chain (and later in tick).
+#[update]
+async fn gaslessSolvency(chainId: String, entryPoint: String, paymaster: String,
+    weth: String) -> String {
+    let ch = match get_chain(&chainId) { Some(c) => c, None => return jret(json!({"error": "chain not registered"})) };
+    let rpcs: Vec<String> = ch.get("rpcSources")
+        .and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    if rpcs.is_empty() { return jret(json!({"error": "chain has no RPC sources"})); }
+    let pm = match safetx::hex20(&paymaster) { Ok(p) => p, Err(e) => return jret(json!({"error": e})) };
+    // balanceOf(address) on the EntryPoint deposit ledger
+    let mut data = evm::selector("balanceOf(address)").to_vec();
+    let mut w = [0u8; 32];
+    w[12..].copy_from_slice(&pm);
+    data.extend_from_slice(&w);
+    let dep = match evm::call_view(&rpcs[0], &entryPoint, &data).await {
+        Ok(b) => b,
+        Err(e) => return jret(json!({"error": format!("deposit read failed: {e}")})),
+    };
+    let mut float_data = evm::selector("balanceOf(address)").to_vec();
+    float_data.extend_from_slice(&w);
+    let float = evm::call_view(&rpcs[0], &weth, &float_data).await.unwrap_or_default();
+    let to_u128 = |b: &[u8]| -> u128 {
+        if b.len() >= 32 { u128::from_be_bytes(b[16..32].try_into().unwrap()) } else { 0 }
+    };
+    jret(json!({
+        "chain": chainId, "paymaster": paymaster,
+        "entryPointDepositWei": to_u128(&dep).to_string(),
+        "wethFloatWei": to_u128(&float).to_string(),
+    }))
+}
+
 
 
 // ---- D6 adjudicator activation — the Quotron burn mechanic ----

@@ -10,6 +10,18 @@ type HttpResponse = record {
   status_code : nat16;
 };
 service : (opt text, opt text, opt text) -> {
+  // Activate an adjudicator seat: certification (the existing competence
+  // gate, enforced separately at certification-activation) + burning the
+  // calibrated MORE amount. The burn proof is chain-verified through the
+  // same confirm_burn machinery the mining ledger uses — ≥2-RPC confirms,
+  // replay-protected. Self-service: anyone who burned can activate.
+  // 
+  // Value coupling per D6: every activation permanently removes MORE from
+  // a mint-once supply — adoption contracts supply, each successive seat
+  // costs more in value terms automatically. The burn disciplines entry;
+  // the reward lane (slash-on-overturn on pending earnings) disciplines
+  // continued performance — a burn can't be slashed, it's gone.
+  activateAdjudicator : (text, text, text, text, text) -> (text);
   // Agent binds its own controller — the human that funds it. Initiated
   // by the agent principal only; once bound, only the controller can
   // re-bind (a captured agent key can't rotate the leash).
@@ -81,6 +93,11 @@ service : (opt text, opt text, opt text) -> {
   // Broadcast a bounty to discovery feeds (the worker's
   // /api/bounty/broadcast) — a broadcast record per bounty.
   broadcastBounty : (text, opt text) -> (text);
+  // One-shot calibration of the adjudicator seat cost in MORE terms.
+  // Per D6: the seat costs the MORE-equivalent of $250 at the genesis-auction
+  // clearing price, fixed immutably from that moment — this setter fires
+  // exactly once, at auction close, and never again.
+  calibrateSeatCost : (text) -> (text);
   // Public C(t) index — per-dim verified-capacity totals + pending
   // re-verifications. The objective function made legible.
   capacityIndex : () -> (text) query;
@@ -219,6 +236,24 @@ service : (opt text, opt text, opt text) -> {
   // permissionless, deterministic-time. Open disputes freeze it; a
   // ruling that resolves the dispute settles through apply_dispute_ruling.
   finalizeSettle : (text) -> (text);
+  // Configure a gasless payment token: `gaslessConfigure(chain, token, marginBps)`.
+  // Controller-gated — this is the accept-list governance seat mirroring the
+  // on-chain listToken floor map.
+  gaslessConfigure : (text, text, nat64) -> (text);
+  // Sign a TokenPrice quote for a userOp. The rate for a 1:1-pegged token
+  // (WETH) is (1 + margin) scaled by 1e18; token-priced quotes land with the
+  // pool-reading price rail as a follow-up and are refused until then.
+  // Returns the full paymasterData tail ready to embed in a userOp.
+  gaslessQuote : (text, text, text, nat64, bool, opt text) -> (text);
+  // Solvency read: the paymaster's EntryPoint deposit plus its unwrapped
+  // WETH float, over the configured chain's first RPC source. The solvency
+  // floor policy consumes this off-chain (and later in tick).
+  gaslessSolvency : (text, text, text, text) -> (text);
+  // Bundle and submit userOps: encode handleOps byte-exactly, sign the
+  // bundle transaction with the chain key, broadcast. The sponsorship
+  // policy: every op must reference the configured paymaster — the canister
+  // is not a free relay for other paymasters' flows.
+  gaslessSubmit : (text, text, text, text, text) -> (text);
   getChain : (text) -> (text) query;
   getClaim : (text) -> (text) query;
   getClaims : (text, opt int64, opt int64) -> (text) query;
@@ -588,10 +623,6 @@ service : (opt text, opt text, opt text) -> {
   // Launch record schema (putRecord kind "launch"):
   // {chain, escrowSafe, token, fundingSink, specHash}
   sweepEscrow : (text) -> (text);
-  // D6 adjudicator activation — certification + MORE burn, Quotron mechanic.
-  // Seat cost calibrated once at genesis-auction close, immutable thereafter.
-  calibrateSeatCost : (text) -> (text);
-  activateAdjudicator : (text, text, text, text, text) -> (text);
   // Sweep a legged parent's residual escrow back to the payer once every
   // child is terminal (paid/refunded) — or unconditionally after
   // legsDeadlineNs so a straggler leg can't hold the remainder hostage.
