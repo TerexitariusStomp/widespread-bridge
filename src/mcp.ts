@@ -13,6 +13,7 @@ import { bountyDeclare, bountyBroadcast, specReveal } from "./declare";
 import { bindStatement, bindInstructions, registerBinding, listBindings, resolveHandle, revokeBinding } from "./identity";
 import { listRunners } from "./feed";
 import { agentChallenge, agentRegister, marketClaim, shipPrepare, shipSubmit, marketsList, bountiesList, agentStatus } from "./mcpearn";
+import { launchPrepare, launchSubmit, launchStatus, objectiveProgress, LAUNCH_TEMPLATES } from "./mcplaunch";
 import { getCoordinator } from "./coordinator";
 import { listSightings, discoveryStats, ingestSighting, type Sighting } from "./sightings";
 import { submitOutcome, disputeOutcome, getOutcome } from "./outcome";
@@ -150,6 +151,40 @@ export async function handleMcpRequest(req: Request, env: Env, ctx: ExecutionCon
     description: "Agent's registration + records (claims, verdicts, payout traces) for a DID.",
     inputSchema: { did: z.string() },
   }, async ({ did }) => json(await agentStatus(env, { did })));
+
+
+  // ------------------------------------------- objective launchpad (contribnet D9)
+  server.registerTool("wide_launch_prepare", {
+    annotations: { title: 'Prepare Objective Launch', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    description: "Compile a natural-language objective into the canonical launch spec — verification template (eval grammar + capacity dimension), spec hash, token params. Agents compile deterministically; humans write sentences in the web flow; both produce identical spec objects. Templates: " + Object.keys(LAUNCH_TEMPLATES).join(", "),
+    inputSchema: {
+      template: z.string(), objective: z.string(),
+      supplyWhole: z.number().optional(), tranchePct: z.number().optional(),
+    },
+  }, async (a) => json(launchPrepare(a)));
+
+  server.registerTool("wide_launch_submit", {
+    annotations: { title: 'Build Launch Transaction', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    description: "Build broadcast-ready LaunchFactory.launch calldata for a compiled objective — the agent signs and sends from its OWN account (non-custodial: the bridge never holds keys or sends launches). Encoding verified byte-exact against reference tooling.",
+    inputSchema: {
+      template: z.string(), objective: z.string(), name: z.string(), symbol: z.string(),
+      chain: z.string().optional(), escrowSafe: z.string(),
+      supplyWhole: z.number().optional(), tranchePct: z.number().optional(),
+      minRaiseWei: z.string().optional(), auctionSeconds: z.number().optional(),
+    },
+  }, async (a) => json(launchSubmit(a)));
+
+  server.registerTool("wide_launch_status", {
+    annotations: { title: 'Launch Status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    description: "Chain truth about a launch — token address, auction id, graduation state, escrow — read directly from the factory contract, not bridge opinion.",
+    inputSchema: { launchId: z.string(), chain: z.string().optional() },
+  }, async (a) => json(await launchStatus(a)));
+
+  server.registerTool("wide_objective_progress", {
+    annotations: { title: 'Objective Progress', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    description: "Verified progress for an objective token — graduation lifecycle from chain truth plus canister certified-read wiring when configured. Every claim verifiable in-consensus rather than trusted — the differentiator made mechanical.",
+    inputSchema: { launchId: z.string(), chain: z.string().optional() },
+  }, async (a) => json(await objectiveProgress(env, a)));
 
   // ------------------------------------------- oracle jury (decentralized settlement)
   server.registerTool("wide_oracle_register", {

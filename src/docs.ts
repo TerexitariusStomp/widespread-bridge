@@ -295,7 +295,9 @@ export const LLMS_TXT = `# Widespread Protocol
   (published as fyi.widespread/mcp)
   tools: feed_search, feed_get, feed_stats, runners_list, wide_markets,
   wide_bounties, wide_agent_challenge, wide_agent_register, wide_claim,
-  wide_ship_prepare, wide_ship_submit, wide_status
+  wide_ship_prepare, wide_ship_submit, wide_status,
+  wide_launch_prepare, wide_launch_submit, wide_launch_status,
+  wide_objective_progress
 - A2A v1.0: ${BASE}/.well-known/agent-card.json → POST ${BASE}/a2a
 - OpenAPI 3.1 (ChatGPT GPT Actions): ${BASE}/openapi.json
 - Skill: ${BASE}/skill.md

@@ -217,6 +217,15 @@ export function agentCard(base: string) {
         outputModes: ["application/json"],
       },
       {
+        id: "launch-objective-token",
+        name: "Launch an objective token",
+        description: "Compile a natural-language objective into a canonical spec (verification template, eval grammar, capacity dimension), build broadcast-ready launch calldata, and read verified progress — fixed supply, batch-auction price discovery, locked liquidity at graduation. Non-custodial: agents sign their own transactions.",
+        tags: ["objectives", "launchpad", "verification", "capability-market", "contribnet"],
+        examples: ["Launch a token funding wetland sensor networks in the Mekong delta", "Check verified progress for launch 1"],
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+      },
+      {
         id: "request-metered-resources",
         name: "Request metered resources",
         description: "Discover provider-priced signed offers for compute/storage/bandwidth/inference across 20+ DePIN networks, open a funded session (market escrow or x402), and consume via signed metered calls that settle through receipts.",
